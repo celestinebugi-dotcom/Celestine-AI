@@ -1,4 +1,4 @@
-import os, re, urllib.parse, base64, io
+import os, re, urllib.parse
 from flask import Flask, request, render_template_string, jsonify
 import requests, time
 from datetime import datetime
@@ -16,7 +16,7 @@ HTML = """
 <style>
 :root{--bg:#fff;--text:#202123;--chat-bg:#fff;--msg-border:#f0f0f0;--input-bg:#fff;--input-border:#d9d9e3;--card:#f7f7f8;--sidebar-bg:#202123;--sidebar-text:white}
 body.dark{--bg:#1e1e1e;--text:#ECECF1;--chat-bg:#1e1e1e;--msg-border:#2d2d2d;--input-bg:#2d2d2d;--input-border:#444;--card:#2d2d2d;--sidebar-bg:#171717;--sidebar-text:#ECECF1}
-*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:var(--bg);color:var(--text);display:flex;height:100vh;transition:background 0.3s,color 0.3s}
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:var(--bg);color:var(--text);display:flex;height:100vh}
 .sidebar{width:280px;background:var(--sidebar-bg);color:var(--sidebar-text);padding:15px;display:none;flex-direction:column;overflow-y:auto}
 @media(min-width:768px){.sidebar{display:flex}}
 .newchat{background:transparent;border:1px solid #565869;color:var(--sidebar-text);padding:12px;border-radius:8px;width:100%;text-align:left;cursor:pointer;margin-bottom:12px}
@@ -48,20 +48,31 @@ body.dark{--bg:#1e1e1e;--text:#ECECF1;--chat-bg:#1e1e1e;--msg-border:#2d2d2d;--i
 .msg-text a{display:inline-block;margin-top:10px;background:#10a37f;color:white;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold}
 .speak-btn{background:var(--card);color:var(--text);border:none;padding:6px 12px;border-radius:20px;cursor:pointer;font-size:12px;margin-top:8px}
 .speak-btn:hover{background:#10a37f;color:white}
-.welcome{text-align:center;padding:40px 20px}
+.welcome{text-align:center;padding:20px}
 .welcome h1{font-size:32px;margin-bottom:5px}
 .welcome p{color:#8e8ea0}
-.upload-grid{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:15px}
-.upload-card{background:var(--card);border:1px dashed #aaa;border-radius:12px;padding:15px 18px;cursor:pointer;font-size:13px;text-align:center;min-width:130px}
-.upload-card:hover{border-color:#10a37f;background:#e8f8f0}
-.dashboard{display:none;padding:20px;max-width:800px;width:100%;margin:auto;overflow-y:auto}
+/* DASHBOARD - EVERYTHING HERE */
+.dashboard{display:none;padding:18px;max-width:850px;width:100%;margin:auto;overflow-y:auto}
 .dashboard.show{display:block}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:15px 0}
-.card{background:var(--card);border-radius:12px;padding:18px;text-align:center}
-.card b{font-size:28px;display:block;color:#10a37f}
-.card span{font-size:13px;color:#888}
-.info-box{background:var(--card);border-radius:12px;padding:16px;margin-top:12px;font-size:14px;line-height:1.8}
-.premium-box{background:linear-gradient(135deg,#FFD700,#FF8C00);color:#000;border-radius:12px;padding:18px;margin-top:12px;text-align:center}
+.dash-title{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.dash-title h2{margin:0}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+@media(min-width:600px){.cards{grid-template-columns:1fr 1fr 1fr 1fr}}
+.card{background:var(--card);border-radius:14px;padding:16px;text-align:center;cursor:pointer;border:2px solid transparent}
+.card:hover{border-color:#10a37f}
+.card b{font-size:26px;display:block;color:#10a37f}
+.card span{font-size:12px;color:#888}
+.card small{font-size:11px;color:#10a37f;font-weight:bold}
+.info-box{background:var(--card);border-radius:14px;padding:16px;margin-top:12px;font-size:14px;line-height:1.8}
+.section-title{font-size:16px;font-weight:bold;margin:18px 0 8px;display:flex;justify-content:space-between;align-items:center}
+.action-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(min-width:600px){.action-grid{grid-template-columns:1fr 1fr 1fr 1fr}}
+.action-card{background:var(--card);border-radius:14px;padding:16px;text-align:center;cursor:pointer;border:2px solid transparent}
+.action-card:hover{border-color:#10a37f}
+.action-card div{font-size:28px}
+.action-card b{font-size:14px;display:block;margin:6px 0 3px}
+.action-card p{font-size:11px;color:#888;margin:0;line-height:1.4}
+.premium-box{background:linear-gradient(135deg,#FFD700,#FF8C00);color:#000;border-radius:14px;padding:18px;margin-top:12px;text-align:center}
 .premium-box button{padding:12px 22px;border:none;border-radius:25px;font-weight:bold;cursor:pointer;margin:5px;font-size:14px}
 .mode{display:flex;gap:8px;justify-content:center;margin:10px}
 .mode button{padding:10px 18px;border-radius:20px;border:1px solid var(--input-border);background:var(--input-bg);color:var(--text);cursor:pointer;font-weight:bold}
@@ -85,42 +96,98 @@ body.dark{--bg:#1e1e1e;--text:#ECECF1;--chat-bg:#1e1e1e;--msg-border:#2d2d2d;--i
 .mobile-bar{display:none}
 @media(max-width:767px){.mobile-bar{display:flex;gap:8px;padding:10px;overflow-x:auto;background:var(--sidebar-bg)} .mobile-bar button{background:#343541;color:white;border:none;padding:8px 14px;border-radius:20px;white-space:nowrap;cursor:pointer}}
 #imgPreview{max-width:200px;border-radius:10px;display:none;margin:10px auto}
+.history-grid{display:grid;gap:8px}
+.history-card{background:var(--bg);border:1px solid var(--input-border);border-radius:12px;padding:12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.history-card:hover{border-color:#10a37f}
+.history-card span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.toggle-row{display:flex;gap:8px;flex-wrap:wrap}
+.toggle-row button{padding:10px 16px;border-radius:20px;border:1px solid var(--input-border);background:var(--input-bg);color:var(--text);cursor:pointer;font-weight:bold}
+.toggle-row button.active{background:#10a37f;color:white}
 </style></head>
 <body>
 <input type="file" id="fileInput" accept="image/*" style="display:none" onchange="handleImage(this)">
 <div class="sidebar">
 <button class="newchat" onclick="newChat()">+ New chat</button>
-<div class="side-item" id="navDash" onclick="showDashboard()">📊 Dashboard</div>
-<div class="side-item active" id="navChat" onclick="showChat()">💬 Chat</div>
-<div class="side-item" onclick="showChat();setMode('video',this)">🎬 Video</div>
+<div class="side-item active" id="navDash" onclick="showDashboard()">📊 Dashboard - Everything Here</div>
+<div class="side-item" id="navChat" onclick="showChat()">💬 Chat</div>
 <div class="side-item" onclick="document.getElementById('fileInput').click()">📸 Upload Picture</div>
+<div class="side-item" onclick="showChat();setMode('video',this)">🎬 Video</div>
+<div class="side-item" onclick="toggleDark()">🌙 Dark / Light Mode</div>
 <div class="side-item" onclick="openPremium()" style="background:#FFD700;color:#000;font-weight:bold">💎 Premium - ₦1,000</div>
 <div class="history-title">📜 History <button class="clear-btn" onclick="clearHistory()">Clear all</button></div>
 <div id="historyList"></div>
 <div class="side-foot">CELESTINE AI<br>celestinebugi@gmail.com<br>07011175105, 09113203752</div>
 </div>
 <div class="main">
-<div class="header"><div><b>Celestine AI</b></div><div class="header-actions"><button class="dark-btn" id="darkBtn" onclick="toggleDark()">🌙 Dark</button><button class="premium-btn" onclick="openPremium()">💎 Premium</button></div></div>
-<div class="mobile-bar"><button onclick="showDashboard()">📊 Dashboard</button><button onclick="toggleDark()">🌙 Dark</button><button onclick="document.getElementById('fileInput').click()">📸 Upload</button><button onclick="openPremium()">💎 Premium</button></div>
-<div class="dashboard" id="dashboard">
-<h2>📊 Dashboard</h2><p style="color:#888">Everything about your app dey here.</p>
+<div class="header"><div><b>✨ Celestine AI</b></div><div class="header-actions"><button class="dark-btn" id="darkBtn" onclick="toggleDark()">🌙 Dark</button><button class="premium-btn" onclick="openPremium()">💎 Premium</button></div></div>
+<div class="mobile-bar"><button onclick="showDashboard()">📊 Dashboard</button><button onclick="showChat()">💬 Chat</button><button onclick="document.getElementById('fileInput').click()">📸 Upload</button><button onclick="toggleDark()">🌙 Dark</button></div>
+
+<!-- ============ DASHBOARD - EVERYTHING IN ONE PLACE ============ -->
+<div class="dashboard show" id="dashboard">
+<div class="dash-title"><h2>📊 Dashboard</h2><span style="font-size:12px;color:#888">Everything dey here!</span></div>
+<p style="color:#888;margin:5px 0 0">Welcome to Celestine AI — Control everything from here.</p>
+
+<!-- 1. STATS -->
+<div class="section-title">📈 Your Stats</div>
 <div class="cards">
-<div class="card"><b id="statChats">0</b><span>💬 Total Chats</span></div>
-<div class="card"><b id="statVideos">0</b><span>🎬 Videos Made</span></div>
-<div class="card"><b id="statImages">0</b><span>📸 Pictures Uploaded</span></div>
-<div class="card"><b id="dashClock">--:--</b><span>⏰ Current Time</span></div>
+<div class="card" onclick="showChat()"><b id="statChats">0</b><span>💬 Total Chats</span><br><small>Tap to Chat →</small></div>
+<div class="card" onclick="document.getElementById('fileInput').click()"><b id="statImages">0</b><span>📸 Pictures Uploaded</span><br><small>Tap to Upload →</small></div>
+<div class="card" onclick="showChat();setMode('video',null)"><b id="statVideos">0</b><span>🎬 Videos Made</span><br><small>Tap to Make Video →</small></div>
+<div class="card"><b id="dashClock">--:--</b><span>⏰ Current Time</span><br><small id="dashDate">--</small></div>
 </div>
-<div class="info-box"><b>📸 Upload Picture - How To Use</b><br>1. Click 📸 Upload Picture<br>2. Choose any photo - Homework, Product, Screenshot, Face, Receipt<br>3. Celestine go READ the text inside am<br>4. Ask: "Wetin dey here?" "Solve am" "Explain am"<br><br>Examples:<br>📚 Homework photo -> "Solve this maths"<br>🛒 Product photo -> "How much I fit sell am?"<br>🧾 Receipt -> "How much be total?"<br>📄 Document -> "Summarize am"</div>
-<div class="info-box"><b>🕒 Time & Date</b><br>📅 Date: <span id="infoDate">--</span><br>⏰ Time: <span id="infoTime">--</span><br>📍 Lagos, Nigeria (GMT+1)<br>🤖 Status: <span style="color:#10a37f;font-weight:bold">● Online</span><br>🗣️ Voice: <span id="voiceStatus">ON</span><br>🌙 Theme: <span id="themeLabel">Light</span><br>💬 Plan: <span id="dashPlan">FREE</span> • <span id="freeLeft">10 left today</span><br>📜 Saved Chats: <span id="historyCount">0</span></div>
-<div class="premium-box" id="premiumBox"><h3 style="margin:0">💎 Go Premium — ₦1,000 / Month</h3><p>✅ Unlimited Chats<br>✅ Unlimited Pictures + Videos + Voice<br>✅ Faster Replies</p><button onclick="payWhatsApp()" style="background:#25D366;color:white">💬 Pay on WhatsApp</button><button onclick="document.getElementById('codeInput').style.display='block'" style="background:white">🔑 I Have a Code</button><input id="codeInput" style="display:none" placeholder="Enter Premium Code" onkeydown="if(event.key==='Enter') unlockPremium()"></div>
-<div class="info-box"><b>📜 Chat History</b><br><div id="dashHistory"></div></div>
+
+<!-- 2. QUICK ACTIONS - ALL FEATURES -->
+<div class="section-title">⚡ All Features - Tap Any One</div>
+<div class="action-grid">
+<div class="action-card" onclick="showChat();setMode('chat',null)"><div>💬</div><b>Chat</b><p>Ask anything, get answers</p></div>
+<div class="action-card" onclick="document.getElementById('fileInput').click()"><div>📸</div><b>Upload Picture</b><p>Homework, Product, Receipt</p></div>
+<div class="action-card" onclick="showChat();setMode('video',null)"><div>🎬</div><b>Make Video</b><p>Describe & generate video</p></div>
+<div class="action-card" onclick="startListening();showChat()"><div>🎤</div><b>Talk With Voice</b><p>Tap & talk, AI go answer</p></div>
+<div class="action-card" onclick="toggleDark()"><div>🌙</div><b>Dark Mode</b><p>Tap to change theme</p></div>
+<div class="action-card" onclick="askQuick('Tell me a story')"><div>📖</div><b>Story</b><p>Get a nice story</p></div>
+<div class="action-card" onclick="askQuick('Tell me a joke')"><div>😂</div><b>Joke</b><p>Make me laugh</p></div>
+<div class="action-card" onclick="askQuick('Give me business ideas in Nigeria')"><div>💰</div><b>Business Ideas</b><p>Make money ideas</p></div>
 </div>
-<div class="chat" id="chat"><div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p><p style="font-size:13px;color:#888">🌙 Dark Mode • 📜 History • 📸 Upload Picture</p><div class="upload-grid"><div class="upload-card" onclick="document.getElementById('fileInput').click()">📸<br><b>Upload Picture</b><br>Homework, Product, Anything</div><div class="upload-card" onclick="showChat();setMode('chat',null)">💬<br><b>Start Chatting</b><br>Ask Anything</div><div class="upload-card" onclick="showChat();setMode('video',null)">🎬<br><b>Make Video</b><br>Describe Video</div></div></div></div>
-<div class="input-area" id="inputArea">
+
+<!-- 3. TIME, VOICE, THEME, PLAN - ALL IN ONE BOX -->
+<div class="section-title">⚙️ Settings & Info - Everything Here</div>
+<div class="info-box">
+<b>🕒 Time & Date</b><br>📅 Date: <span id="infoDate">--</span><br>⏰ Time: <span id="infoTime">--</span> (Lagos, GMT+1)<br>🤖 Status: <span style="color:#10a37f;font-weight:bold">● Online</span><br><br>
+<b>🗣️ Voice:</b> <span id="voiceStatus">ON</span> <button onclick="toggleVoice()" style="padding:6px 12px;border:none;background:#10a37f;color:white;border-radius:20px;cursor:pointer;margin-left:5px">Toggle Voice 🔊 / 🔇</button><br><br>
+<b>🌙 Theme:</b> <span id="themeLabel">Light</span> <button onclick="toggleDark()" style="padding:6px 12px;border:none;background:#333;color:white;border-radius:20px;cursor:pointer;margin-left:5px">Change to Dark / Light</button><br><br>
+<b>💬 Plan:</b> <span id="dashPlan">FREE</span> • <span id="freeLeft">10 left today</span><br>
+<b>📜 Saved Chats:</b> <span id="historyCount">0</span><br>
+<b>📞 Contact:</b> celestinebugi@gmail.com • 07011175105, 09113203752<br><br>
+<b>💬 Chat Mode:</b><br>
+<div class="toggle-row" style="margin-top:8px"><button id="dashBtnChat" class="active" onclick="setMode('chat',null)">💬 Chat Mode</button><button id="dashBtnVideo" onclick="setMode('video',null)">🎬 Video Mode</button></div>
+</div>
+
+<!-- 4. PREMIUM -->
+<div class="premium-box" id="premiumBox"><h3 style="margin:0">💎 Go Premium — ₦1,000 / Month</h3><p>✅ Unlimited Chats • Unlimited Pictures • Unlimited Videos + Voice<br>✅ Faster Replies</p><button onclick="payWhatsApp()" style="background:#25D366;color:white">💬 Pay on WhatsApp</button><button onclick="document.getElementById('codeInput').style.display='block'" style="background:white">🔑 I Have a Code</button><input id="codeInput" style="display:none" placeholder="Enter Premium Code" onkeydown="if(event.key==='Enter') unlockPremium()"></div>
+
+<!-- 5. HISTORY - INSIDE DASHBOARD -->
+<div class="section-title">📜 Chat History <button onclick="newChat()" style="padding:6px 12px;border:none;background:#10a37f;color:white;border-radius:20px;cursor:pointer;font-size:12px">+ New Chat</button></div>
+<div class="info-box" style="margin-top:0"><span style="color:#888;font-size:13px">Click any old chat to open am again. Delete with ✕.</span><div id="dashHistory" style="margin-top:10px"></div></div>
+
+<!-- 6. UPLOAD PICTURE - INSIDE DASHBOARD -->
+<div class="section-title">📸 Upload Picture</div>
+<div class="info-box" style="text-align:center">
+<p style="margin:0">Upload Homework, Product, Receipt, Screenshot — Celestine go READ am!</p>
+<button onclick="document.getElementById('fileInput').click()" style="padding:14px 24px;border:none;background:#5436DA;color:white;border-radius:25px;font-weight:bold;cursor:pointer;font-size:15px;margin-top:10px">📸 Choose Picture Now</button>
+<p style="font-size:12px;color:#888;margin:10px 0 0">Then ask: "Solve am" • "Explain am" • "How much be am?"</p>
+</div>
+
+<!-- 7. CONTACT -->
+<div class="info-box" style="text-align:center"><b>📞 Need Help?</b><br>📧 celestinebugi@gmail.com<br>📱 07011175105, 09113203752<br><button onclick="payWhatsApp()" style="padding:10px 18px;border:none;background:#25D366;color:white;border-radius:25px;font-weight:bold;cursor:pointer;margin-top:8px">💬 Chat Us on WhatsApp</button></div>
+</div>
+
+<!-- CHAT AREA -->
+<div class="chat" id="chat" style="display:none"><div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p><p style="font-size:13px;color:#888">Go to Dashboard to see EVERYTHING!</p><button onclick="showDashboard()" style="padding:12px 20px;border:none;background:#10a37f;color:white;border-radius:25px;font-weight:bold;cursor:pointer">📊 Go To Dashboard</button></div></div>
+<div class="input-area" id="inputArea" style="display:none">
 <img id="imgPreview">
 <div class="mode"><button id="btnChat" class="active" onclick="setMode('chat',null)">💬 Chat</button><button id="btnVideo" onclick="setMode('video',null)">🎬 Video 🔒</button></div>
-<div class="input-box"><textarea id="prompt" rows="1" placeholder="Message Celestine AI... or upload picture first!"></textarea><button class="upload-btn" onclick="document.getElementById('fileInput').click()">📸</button><button class="voice-btn on" id="voiceBtn" onclick="toggleVoice()">🔊</button><button class="mic-btn" id="micBtn" onclick="startListening()">🎤</button><button onclick="send()">➤</button></div>
-<p style="text-align:center;color:#999;font-size:11px">Tap 📸 to upload picture • 🎤 to talk • 🔊 Voice ON • <span id="planLabel">FREE Plan</span></p>
+<div class="input-box"><textarea id="prompt" rows="1" placeholder="Message Celestine AI..."></textarea><button class="upload-btn" onclick="document.getElementById('fileInput').click()">📸</button><button class="voice-btn on" id="voiceBtn" onclick="toggleVoice()">🔊</button><button class="mic-btn" id="micBtn" onclick="startListening()">🎤</button><button onclick="send()">➤</button></div>
+<p style="text-align:center;color:#999;font-size:11px">Tap 📸 to upload • 🎤 to talk • <span id="planLabel">FREE Plan</span> • <button onclick="showDashboard()" style="border:none;background:none;color:#10a37f;cursor:pointer;font-weight:bold">📊 Back to Dashboard</button></p>
 </div></div>
 <div class="modal" id="premiumModal"><div class="modal-box"><h2>💎 Go Premium</h2><p><b>₦1,000 / Month</b><br>✅ Unlimited Chats + Voice<br>✅ Unlimited Pictures + Videos<br>✅ Faster Replies</p><button onclick="payWhatsApp()" style="background:#25D366;color:white;padding:14px 20px;border:none;border-radius:25px;font-weight:bold;width:100%;font-size:16px;cursor:pointer">💬 Pay ₦1,000 on WhatsApp</button><p style="font-size:12px;color:#888;margin:10px 0">Pay for WhatsApp, get Premium Code</p><input id="premiumCodeInput" placeholder="Enter Premium Code"><button onclick="unlockPremium()" style="background:#10a37f;color:white;padding:12px;border:none;border-radius:8px;width:100%;font-weight:bold;cursor:pointer">🔓 Unlock Premium</button><button onclick="closePremium()" style="background:none;border:none;margin-top:10px;cursor:pointer;color:#888">Close</button></div></div>
 <script>
@@ -142,10 +209,10 @@ applyDark();
 function renderHistory(){
   let list=document.getElementById('historyList');let dash=document.getElementById('dashHistory');
   document.getElementById('historyCount').innerText=history.length;
-  if(history.length===0){list.innerHTML='<p style="color:#888;font-size:12px;padding:5px">No history yet. Chat first!</p>';dash.innerHTML='<span style="color:#888">No history yet.</span>';return;}
+  if(history.length===0){list.innerHTML='<p style="color:#888;font-size:12px;padding:5px">No history yet. Chat first!</p>';dash.innerHTML='<div class="history-card"><span style="color:#888">No history yet - Start chatting!</span></div>';return;}
   let html=history.slice().reverse().slice(0,20).map(h=>`<div class="history-item ${h.id===currentChatId?'active':''}" onclick="loadChat('${h.id}')"><span>💬 ${h.title.replace(/</g,'&lt;')}</span><button class="del-btn" onclick="event.stopPropagation();deleteChat('${h.id}')">✕</button></div>`).join('');
   list.innerHTML=html;
-  dash.innerHTML=history.slice().reverse().slice(0,5).map(h=>`<button onclick="loadChat('${h.id}');showChat()" style="padding:8px 12px;margin:3px;border:1px solid #ddd;background:var(--card);color:var(--text);border-radius:20px;cursor:pointer;font-size:12px">💬 ${h.title.substring(0,30)}</button>`).join('');
+  dash.innerHTML='<div class="history-grid">'+history.slice().reverse().slice(0,10).map(h=>`<div class="history-card" onclick="loadChat('${h.id}')"><span>💬 ${h.title.replace(/</g,'&lt;')}</span><button onclick="event.stopPropagation();deleteChat('${h.id}')" style="border:none;background:none;cursor:pointer;color:#888">✕</button></div>`).join('')+'</div>';
 }
 function saveToHistory(userMsg, aiReply){
   if(!currentChatId){currentChatId='chat_'+Date.now();history.push({id:currentChatId,title:userMsg.substring(0,40),messages:[]});}
@@ -168,11 +235,12 @@ function openPremium(){document.getElementById('premiumModal').classList.add('sh
 function closePremium(){document.getElementById('premiumModal').classList.remove('show');}
 function payWhatsApp(){let msg=encodeURIComponent('Hi Celestine! I want to pay ₦1,000 for Celestine AI Premium. Please send me my Premium Code 🙏');window.open('https://wa.me/2347011175105?text='+msg,'_blank');}
 function unlockPremium(){let code=document.getElementById('premiumCodeInput').value.trim()||document.getElementById('codeInput').value.trim();if(code==='CELESTINE-VIP-2026'){localStorage.setItem('cel_premium','yes');isPremium=true;alert('🎉 Welcome to Premium!');closePremium();updateStats();}else{alert('❌ Wrong code. Pay on WhatsApp to get correct code.');}}
-function updateClock(){let now=new Date();let timeStr=now.toLocaleTimeString('en-NG',{timeZone:'Africa/Lagos',hour:'2-digit',minute:'2-digit',second:'2-digit'});let dateStr=now.toLocaleDateString('en-NG',{timeZone:'Africa/Lagos',weekday:'long',year:'numeric',month:'long',day:'numeric'});document.getElementById('dashClock').innerText=timeStr;document.getElementById('infoDate').innerText=dateStr;document.getElementById('infoTime').innerText=timeStr;}
+function updateClock(){let now=new Date();let timeStr=now.toLocaleTimeString('en-NG',{timeZone:'Africa/Lagos',hour:'2-digit',minute:'2-digit',second:'2-digit'});let dateStr=now.toLocaleDateString('en-NG',{timeZone:'Africa/Lagos',weekday:'long',year:'numeric',month:'long',day:'numeric'});document.getElementById('dashClock').innerText=timeStr;document.getElementById('dashDate').innerText=dateStr;document.getElementById('infoDate').innerText=dateStr;document.getElementById('infoTime').innerText=timeStr;}
 setInterval(updateClock,1000);updateClock();
 function showDashboard(){document.getElementById('dashboard').classList.add('show');document.getElementById('chat').style.display='none';document.getElementById('inputArea').style.display='none';document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));document.getElementById('navDash').classList.add('active');}
 function showChat(){document.getElementById('dashboard').classList.remove('show');document.getElementById('chat').style.display='block';document.getElementById('inputArea').style.display='block';document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));document.getElementById('navChat').classList.add('active');}
-function setMode(m,el){if(m==='video'&&!isPremium){openPremium();return;}mode=m;document.getElementById('btnChat').className=m=='chat'?'active':'';document.getElementById('btnVideo').className=m=='video'?'active':'';document.getElementById('prompt').placeholder=m=='chat'?'Message Celestine AI...':'Describe your video...';}
+function setMode(m,el){if(m==='video'&&!isPremium){openPremium();return;}mode=m;document.getElementById('btnChat').className=m=='chat'?'active':'';document.getElementById('btnVideo').className=m=='video'?'active':'';document.getElementById('dashBtnChat').className=m=='chat'?'active':'';document.getElementById('dashBtnVideo').className=m=='video'?'active':'';document.getElementById('prompt').placeholder=m=='chat'?'Message Celestine AI...':'Describe your video...';}
+function askQuick(q){showChat();document.getElementById('prompt').value=q;send();}
 async function handleImage(input){
   let file=input.files[0]; if(!file) return;
   showChat();
@@ -187,22 +255,16 @@ async function handleImage(input){
     document.getElementById('imgPreview').src=lastImageUrl; document.getElementById('imgPreview').style.display='block';
     document.getElementById('prompt').placeholder='Ask me about this picture... e.g. Wetin dey here? Solve am!';
     imageCount++; localStorage.setItem('cel_images',imageCount); updateStats();
-    // OCR - Read text inside picture
     Tesseract.recognize(e.target.result,'eng',{logger:m=>{}}).then(({data:{text}})=>{
       lastImageText=text.trim();
       let el=document.getElementById('imgAnalyzing'); if(!el) return;
       let reply='';
-      if(lastImageText.length>10){
-        reply='✅ I don read your picture!\\n\\n📝 Text I see inside:\\n"'+lastImageText.substring(0,800)+'"\\n\\nNow ask me: "Solve am" / "Explain am" / "Summarize am" — I go help you!';
-      } else {
-        reply='✅ I don see your picture! 📸\\n\\nE be fine picture. Tell me wetin you want make I do with am:\\n\\n• "Describe am" - I go describe wetin I see\\n• "Solve am" - If na homework\\n• "How much be am?" - If na product\\n• "Make caption for am" - For Instagram/TikTok';
-      }
+      if(lastImageText.length>10){ reply='✅ I don read your picture!\\n\\n📝 Text I see inside:\\n"'+lastImageText.substring(0,800)+'"\\n\\nNow ask me: "Solve am" / "Explain am" / "Summarize am" — I go help you!'; }
+      else { reply='✅ I don see your picture! 📸\\n\\nE be fine picture. Tell me wetin you want make I do with am:\\n\\n• "Describe am"\\n• "Solve am" - If na homework\\n• "How much be am?" - If na product\\n• "Make caption for am" - For Instagram/TikTok'; }
       el.querySelector('.msg-text').innerHTML=reply.replace(/\\n/g,'<br>')+'<br><button class="speak-btn" onclick="speakText(this.parentElement.innerText)">🔊 Listen</button>';
-      saveToHistory('📸 [Uploaded Picture] '+ (lastImageText?lastImageText.substring(0,100):'Picture'), reply);
+      saveToHistory('📸 [Picture] '+ (lastImageText?lastImageText.substring(0,100):'Picture'), reply);
       speakText(reply);
-    }).catch(()=>{
-      let el=document.getElementById('imgAnalyzing'); if(el) el.querySelector('.msg-text').innerHTML='✅ I don see your picture! Tell me wetin you want make I do with am?';
-    });
+    }).catch(()=>{ let el=document.getElementById('imgAnalyzing'); if(el) el.querySelector('.msg-text').innerHTML='✅ I don see your picture! Tell me wetin you want make I do with am?'; });
   };
   reader.readAsDataURL(file);
   input.value='';
@@ -214,13 +276,11 @@ async function send(){
   if(!isPremium&&todayCount>=10){openPremium();alert('You don use your 10 free chats for today! Go Premium ₦1,000 for unlimited.');return;}
   document.getElementById('welcome').style.display='none';
   let chat=document.getElementById('chat');
-  let showMsg=p;
-  if(lastImageUrl){ showMsg+='<br><img src="'+lastImageUrl+'" style="max-width:250px;border-radius:10px;margin-top:8px">'; }
-  chat.innerHTML+='<div class="msg user"><div class="avatar">👤</div><div class="msg-text">'+showMsg.replace(/</g,'&lt;').replace(/&lt;br&gt;/g,'<br>').replace(/&lt;img[^&]*&gt;/g,'') + (lastImageUrl?'<br><img src="'+lastImageUrl+'" style="max-width:250px;border-radius:10px;margin-top:8px">':'') +'</div></div>';
+  chat.innerHTML+='<div class="msg user"><div class="avatar">👤</div><div class="msg-text">'+p.replace(/</g,'&lt;') + (lastImageUrl?'<br><img src="'+lastImageUrl+'" style="max-width:250px;border-radius:10px;margin-top:8px">':'') +'</div></div>';
   let id='ai'+Date.now();chat.innerHTML+='<div class="msg ai" id="'+id+'"><div class="avatar">✨</div><div class="msg-text">'+(mode=='chat'?'Thinking...':'Generating video...')+'<br><div class="loader"></div></div></div>';
   document.getElementById('prompt').value='';chat.scrollTop=chat.scrollHeight;
   let fullPrompt=p;
-  if(lastImageText){ fullPrompt='User uploaded a picture. Text inside picture: "'+lastImageText+'". User asks: '+p+' . Answer based on the picture text. If na maths, solve am step by step. If na product, give selling advice. If na document, summarize am.'; }
+  if(lastImageText){ fullPrompt='User uploaded a picture. Text inside picture: "'+lastImageText+'". User asks: '+p+' . Answer based on the picture text. If na maths, solve am step by step.'; }
   let url=mode=='chat'?'/chat':'/generate';
   let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:fullPrompt})});
   let d=await r.json();let el=document.getElementById(id).querySelector('.msg-text');
@@ -251,7 +311,7 @@ def chat():
         if "dashboard" in low:
             return jsonify({"reply": f"📊 DASHBOARD:\n\n💬 Total Chats: {STATS['chats']}\n🎬 Videos Made: {STATS['videos']}\n📸 Pictures: {STATS['images']}\n⏰ Time: {time_str}\n📅 Date: {date_str}\n📍 Lagos, Nigeria\n🤖 Status: Online"})
         if low in ["hi","hello","hey","yo"]:
-            return jsonify({"reply": f"Hi! 😊 How are you? I'm Celestine AI!\n\n⏰ Time: {time_str}\n📅 Date: {date_str}\n\nWhat can I help you with today? You fit also upload picture!"})
+            return jsonify({"reply": f"Hi! 😊 How are you? I'm Celestine AI!\n\n⏰ Time: {time_str}\n📅 Date: {date_str}\n\nWhat can I help you with today? Check Dashboard - everything dey there!"})
         if "how are you" in low:
             return jsonify({"reply": "I'm doing very well, thank you! 😊 How about you?"})
         if "who are you" in low or "your name" in low:
