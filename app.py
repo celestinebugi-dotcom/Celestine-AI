@@ -117,4 +117,19 @@ def chat():
 def generate():
     try:
         prompt = request.get_json().get('prompt','')
-        headers =
+        headers = {"Authorization": f"Bearer {REPLICATE_API_TOKEN}", "Content-Type":"application/json", "Prefer":"wait"}
+        r = requests.post("https://api.replicate.com/v1/models/minimax/video-01/predictions", headers=headers, json={"input":{"prompt":prompt}})
+        data = r.json(); pid = data.get('id')
+        if not pid: return jsonify({"error": str(data.get('detail') or data.get('error') or data)})
+        for _ in range(40):
+            time.sleep(3)
+            c = requests.get(f"https://api.replicate.com/v1/predictions/{pid}", headers=headers).json()
+            if c.get('status')=='succeeded':
+                out=c.get('output'); return jsonify({"video_url": out[0] if isinstance(out,list) else out})
+            if c.get('status') in ['failed','canceled']: return jsonify({"error": "Failed"})
+        return jsonify({"error":"Timeout"})
+    except Exception as e: return jsonify({"error":str(e)})
+
+if __name__=='__main__':
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host='0.0.0.0', port=port)
