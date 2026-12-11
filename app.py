@@ -1,4 +1,4 @@
-import os, re, urllib.parse
+import os, re, urllib.parse, base64, io
 from flask import Flask, request, render_template_string, jsonify
 import requests, time
 from datetime import datetime
@@ -6,12 +6,13 @@ import pytz
 
 app = Flask(__name__)
 REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
-STATS = {"chats": 0, "videos": 0}
+STATS = {"chats": 0, "videos": 0, "images": 0}
 
 HTML = """
 <!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Celestine AI</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
 :root{--bg:#fff;--text:#202123;--chat-bg:#fff;--msg-border:#f0f0f0;--input-bg:#fff;--input-border:#d9d9e3;--card:#f7f7f8;--sidebar-bg:#202123;--sidebar-text:white}
 body.dark{--bg:#1e1e1e;--text:#ECECF1;--chat-bg:#1e1e1e;--msg-border:#2d2d2d;--input-bg:#2d2d2d;--input-border:#444;--card:#2d2d2d;--sidebar-bg:#171717;--sidebar-text:#ECECF1}
@@ -43,12 +44,16 @@ body.dark{--bg:#1e1e1e;--text:#ECECF1;--chat-bg:#1e1e1e;--msg-border:#2d2d2d;--i
 .ai .avatar{background:#10a37f;color:white}
 .msg-text{flex:1;line-height:1.6;font-size:15px;white-space:pre-wrap;word-break:break-word}
 .msg-text video{width:100%;max-width:600px;border-radius:10px;margin-top:10px}
+.msg-text img{max-width:100%;max-width:400px;border-radius:12px;margin-top:10px;border:1px solid #ddd}
 .msg-text a{display:inline-block;margin-top:10px;background:#10a37f;color:white;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold}
 .speak-btn{background:var(--card);color:var(--text);border:none;padding:6px 12px;border-radius:20px;cursor:pointer;font-size:12px;margin-top:8px}
 .speak-btn:hover{background:#10a37f;color:white}
 .welcome{text-align:center;padding:40px 20px}
 .welcome h1{font-size:32px;margin-bottom:5px}
 .welcome p{color:#8e8ea0}
+.upload-grid{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:15px}
+.upload-card{background:var(--card);border:1px dashed #aaa;border-radius:12px;padding:15px 18px;cursor:pointer;font-size:13px;text-align:center;min-width:130px}
+.upload-card:hover{border-color:#10a37f;background:#e8f8f0}
 .dashboard{display:none;padding:20px;max-width:800px;width:100%;margin:auto;overflow-y:auto}
 .dashboard.show{display:block}
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:15px 0}
@@ -67,6 +72,7 @@ body.dark{--bg:#1e1e1e;--text:#ECECF1;--chat-bg:#1e1e1e;--msg-border:#2d2d2d;--i
 .input-box button{background:#10a37f;color:white;border:none;padding:10px 13px;border-radius:8px;font-size:16px;cursor:pointer}
 .mic-btn{background:#FF3B30!important;font-size:20px!important}
 .mic-btn.listening{background:#FF0000!important;animation:pulse 1s infinite}
+.upload-btn{background:#5436DA!important;font-size:20px!important}
 @keyframes pulse{0%{transform:scale(1)}50%{transform:scale(1.15)}100%{transform:scale(1)}}
 .voice-btn{background:var(--card)!important;color:var(--text)!important;font-size:13px!important;padding:10px 10px!important}
 .voice-btn.on{background:#10a37f!important;color:white!important}
@@ -78,48 +84,50 @@ body.dark{--bg:#1e1e1e;--text:#ECECF1;--chat-bg:#1e1e1e;--msg-border:#2d2d2d;--i
 .modal-box input{width:100%;padding:12px;border:1px solid var(--input-border);background:var(--input-bg);color:var(--text);border-radius:8px;margin:10px 0;font-size:16px;text-align:center}
 .mobile-bar{display:none}
 @media(max-width:767px){.mobile-bar{display:flex;gap:8px;padding:10px;overflow-x:auto;background:var(--sidebar-bg)} .mobile-bar button{background:#343541;color:white;border:none;padding:8px 14px;border-radius:20px;white-space:nowrap;cursor:pointer}}
+#imgPreview{max-width:200px;border-radius:10px;display:none;margin:10px auto}
 </style></head>
 <body>
+<input type="file" id="fileInput" accept="image/*" style="display:none" onchange="handleImage(this)">
 <div class="sidebar">
 <button class="newchat" onclick="newChat()">+ New chat</button>
 <div class="side-item" id="navDash" onclick="showDashboard()">📊 Dashboard</div>
 <div class="side-item active" id="navChat" onclick="showChat()">💬 Chat</div>
 <div class="side-item" onclick="showChat();setMode('video',this)">🎬 Video</div>
+<div class="side-item" onclick="document.getElementById('fileInput').click()">📸 Upload Picture</div>
 <div class="side-item" onclick="openPremium()" style="background:#FFD700;color:#000;font-weight:bold">💎 Premium - ₦1,000</div>
 <div class="history-title">📜 History <button class="clear-btn" onclick="clearHistory()">Clear all</button></div>
 <div id="historyList"></div>
-<div class="side-foot">CELESTINE SHOP<br>celestinebugi@gmail.com<br>07011175105, 09113203752</div>
+<div class="side-foot">CELESTINE AI<br>celestinebugi@gmail.com<br>07011175105, 09113203752</div>
 </div>
 <div class="main">
 <div class="header"><div><b>Celestine AI</b></div><div class="header-actions"><button class="dark-btn" id="darkBtn" onclick="toggleDark()">🌙 Dark</button><button class="premium-btn" onclick="openPremium()">💎 Premium</button></div></div>
-<div class="mobile-bar"><button onclick="showDashboard()">📊 Dashboard</button><button onclick="toggleDark()">🌙 Dark</button><button onclick="openPremium()">💎 Premium</button><button onclick="showHistoryMobile()">📜 History</button></div>
+<div class="mobile-bar"><button onclick="showDashboard()">📊 Dashboard</button><button onclick="toggleDark()">🌙 Dark</button><button onclick="document.getElementById('fileInput').click()">📸 Upload</button><button onclick="openPremium()">💎 Premium</button></div>
 <div class="dashboard" id="dashboard">
 <h2>📊 Dashboard</h2><p style="color:#888">Everything about your app dey here.</p>
 <div class="cards">
 <div class="card"><b id="statChats">0</b><span>💬 Total Chats</span></div>
 <div class="card"><b id="statVideos">0</b><span>🎬 Videos Made</span></div>
+<div class="card"><b id="statImages">0</b><span>📸 Pictures Uploaded</span></div>
 <div class="card"><b id="dashClock">--:--</b><span>⏰ Current Time</span></div>
-<div class="card"><b id="dashDate">--</b><span>📅 Today's Date</span></div>
 </div>
+<div class="info-box"><b>📸 Upload Picture - How To Use</b><br>1. Click 📸 Upload Picture<br>2. Choose any photo - Homework, Product, Screenshot, Face, Receipt<br>3. Celestine go READ the text inside am<br>4. Ask: "Wetin dey here?" "Solve am" "Explain am"<br><br>Examples:<br>📚 Homework photo -> "Solve this maths"<br>🛒 Product photo -> "How much I fit sell am?"<br>🧾 Receipt -> "How much be total?"<br>📄 Document -> "Summarize am"</div>
 <div class="info-box"><b>🕒 Time & Date</b><br>📅 Date: <span id="infoDate">--</span><br>⏰ Time: <span id="infoTime">--</span><br>📍 Lagos, Nigeria (GMT+1)<br>🤖 Status: <span style="color:#10a37f;font-weight:bold">● Online</span><br>🗣️ Voice: <span id="voiceStatus">ON</span><br>🌙 Theme: <span id="themeLabel">Light</span><br>💬 Plan: <span id="dashPlan">FREE</span> • <span id="freeLeft">10 left today</span><br>📜 Saved Chats: <span id="historyCount">0</span></div>
-<div class="premium-box" id="premiumBox"><h3 style="margin:0">💎 Go Premium — ₦1,000 / Month</h3><p>✅ Unlimited Chats<br>✅ Unlimited Videos + Voice<br>✅ Faster Replies</p><button onclick="payWhatsApp()" style="background:#25D366;color:white">💬 Pay on WhatsApp</button><button onclick="document.getElementById('codeInput').style.display='block'" style="background:white">🔑 I Have a Code</button><input id="codeInput" style="display:none" placeholder="Enter Premium Code" onkeydown="if(event.key==='Enter') unlockPremium()"></div>
-<div class="info-box"><b>📜 Chat History</b><br><span style="color:#888">Your last chats dey for sidebar (for computer) or tap History for phone. Click any one to open am again.</span><br><br><div id="dashHistory"></div></div>
-<div class="info-box"><b>⚡ Quick Actions</b><br>
-<button onclick="showChat();setMode('chat',null)" style="padding:10px 16px;border:none;background:#10a37f;color:white;border-radius:8px;cursor:pointer;margin:5px">💬 Start Chatting</button>
-<button onclick="showChat();setMode('video',null)" style="padding:10px 16px;border:none;background:#5436DA;color:white;border-radius:8px;cursor:pointer;margin:5px">🎬 Make Video</button>
-<button onclick="toggleDark()" style="padding:10px 16px;border:none;background:#333;color:white;border-radius:8px;cursor:pointer;margin:5px">🌙 Toggle Dark Mode</button>
-</div></div>
-<div class="chat" id="chat"><div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p><p style="font-size:13px;color:#888">🌙 Tap Dark for night mode • 📜 Your chats go save automatically</p></div></div>
+<div class="premium-box" id="premiumBox"><h3 style="margin:0">💎 Go Premium — ₦1,000 / Month</h3><p>✅ Unlimited Chats<br>✅ Unlimited Pictures + Videos + Voice<br>✅ Faster Replies</p><button onclick="payWhatsApp()" style="background:#25D366;color:white">💬 Pay on WhatsApp</button><button onclick="document.getElementById('codeInput').style.display='block'" style="background:white">🔑 I Have a Code</button><input id="codeInput" style="display:none" placeholder="Enter Premium Code" onkeydown="if(event.key==='Enter') unlockPremium()"></div>
+<div class="info-box"><b>📜 Chat History</b><br><div id="dashHistory"></div></div>
+</div>
+<div class="chat" id="chat"><div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p><p style="font-size:13px;color:#888">🌙 Dark Mode • 📜 History • 📸 Upload Picture</p><div class="upload-grid"><div class="upload-card" onclick="document.getElementById('fileInput').click()">📸<br><b>Upload Picture</b><br>Homework, Product, Anything</div><div class="upload-card" onclick="showChat();setMode('chat',null)">💬<br><b>Start Chatting</b><br>Ask Anything</div><div class="upload-card" onclick="showChat();setMode('video',null)">🎬<br><b>Make Video</b><br>Describe Video</div></div></div></div>
 <div class="input-area" id="inputArea">
+<img id="imgPreview">
 <div class="mode"><button id="btnChat" class="active" onclick="setMode('chat',null)">💬 Chat</button><button id="btnVideo" onclick="setMode('video',null)">🎬 Video 🔒</button></div>
-<div class="input-box"><textarea id="prompt" rows="1" placeholder="Message Celestine AI..."></textarea><button class="voice-btn on" id="voiceBtn" onclick="toggleVoice()">🔊</button><button class="mic-btn" id="micBtn" onclick="startListening()">🎤</button><button onclick="send()">➤</button></div>
-<p style="text-align:center;color:#999;font-size:11px">Tap 🎤 to talk • 🔊 Voice ON • 🌙 Dark Mode • <span id="planLabel">FREE Plan</span></p>
+<div class="input-box"><textarea id="prompt" rows="1" placeholder="Message Celestine AI... or upload picture first!"></textarea><button class="upload-btn" onclick="document.getElementById('fileInput').click()">📸</button><button class="voice-btn on" id="voiceBtn" onclick="toggleVoice()">🔊</button><button class="mic-btn" id="micBtn" onclick="startListening()">🎤</button><button onclick="send()">➤</button></div>
+<p style="text-align:center;color:#999;font-size:11px">Tap 📸 to upload picture • 🎤 to talk • 🔊 Voice ON • <span id="planLabel">FREE Plan</span></p>
 </div></div>
-<div class="modal" id="premiumModal"><div class="modal-box"><h2>💎 Go Premium</h2><p><b>₦1,000 / Month</b><br>✅ Unlimited Chats + Voice<br>✅ Unlimited Videos<br>✅ Faster Replies</p><button onclick="payWhatsApp()" style="background:#25D366;color:white;padding:14px 20px;border:none;border-radius:25px;font-weight:bold;width:100%;font-size:16px;cursor:pointer">💬 Pay ₦1,000 on WhatsApp</button><p style="font-size:12px;color:#888;margin:10px 0">Pay for WhatsApp, get Premium Code</p><input id="premiumCodeInput" placeholder="Enter Premium Code"><button onclick="unlockPremium()" style="background:#10a37f;color:white;padding:12px;border:none;border-radius:8px;width:100%;font-weight:bold;cursor:pointer">🔓 Unlock Premium</button><button onclick="closePremium()" style="background:none;border:none;margin-top:10px;cursor:pointer;color:#888">Close</button></div></div>
+<div class="modal" id="premiumModal"><div class="modal-box"><h2>💎 Go Premium</h2><p><b>₦1,000 / Month</b><br>✅ Unlimited Chats + Voice<br>✅ Unlimited Pictures + Videos<br>✅ Faster Replies</p><button onclick="payWhatsApp()" style="background:#25D366;color:white;padding:14px 20px;border:none;border-radius:25px;font-weight:bold;width:100%;font-size:16px;cursor:pointer">💬 Pay ₦1,000 on WhatsApp</button><p style="font-size:12px;color:#888;margin:10px 0">Pay for WhatsApp, get Premium Code</p><input id="premiumCodeInput" placeholder="Enter Premium Code"><button onclick="unlockPremium()" style="background:#10a37f;color:white;padding:12px;border:none;border-radius:8px;width:100%;font-weight:bold;cursor:pointer">🔓 Unlock Premium</button><button onclick="closePremium()" style="background:none;border:none;margin-top:10px;cursor:pointer;color:#888">Close</button></div></div>
 <script>
-let mode='chat'; let voiceOn=true; let isListening=false;
+let mode='chat'; let voiceOn=true; let isListening=false; let lastImageText=''; let lastImageUrl='';
 let chatCount=parseInt(localStorage.getItem('cel_chats')||'0');
 let videoCount=parseInt(localStorage.getItem('cel_videos')||'0');
+let imageCount=parseInt(localStorage.getItem('cel_images')||'0');
 let todayCount=parseInt(localStorage.getItem('cel_today')||'0');
 let todayDate=localStorage.getItem('cel_today_date')||'';
 let todayStr=new Date().toDateString();
@@ -147,12 +155,11 @@ function saveToHistory(userMsg, aiReply){
   renderHistory();
 }
 function loadChat(id){let h=history.find(x=>x.id===id);if(!h)return;currentChatId=id;showChat();document.getElementById('welcome').style.display='none';let chat=document.getElementById('chat');let html=h.messages.map(m=>`<div class="msg user"><div class="avatar">👤</div><div class="msg-text">${m.user.replace(/</g,'&lt;')}</div></div><div class="msg ai"><div class="avatar">✨</div><div class="msg-text">${m.ai.replace(/</g,'&lt;')}<br><button class="speak-btn" onclick="speakText(this.parentElement.innerText)">🔊 Listen</button></div></div>`).join('');chat.innerHTML=html;renderHistory();chat.scrollTop=chat.scrollHeight;}
-function newChat(){currentChatId=null;document.getElementById('chat').innerHTML='<div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p></div>';showChat();renderHistory();}
+function newChat(){currentChatId=null;lastImageText='';lastImageUrl='';document.getElementById('imgPreview').style.display='none';document.getElementById('chat').innerHTML='<div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p></div>';showChat();renderHistory();}
 function deleteChat(id){history=history.filter(h=>h.id!==id);localStorage.setItem('cel_history',JSON.stringify(history));if(currentChatId===id)newChat();renderHistory();}
 function clearHistory(){if(confirm('Delete all history?')){history=[];localStorage.setItem('cel_history','[]');newChat();renderHistory();}}
-function showHistoryMobile(){showDashboard();document.getElementById('dashHistory').scrollIntoView();}
 renderHistory();
-function updateStats(){document.getElementById('statChats').innerText=chatCount;document.getElementById('statVideos').innerText=videoCount;document.getElementById('freeLeft').innerText=isPremium?'Unlimited ✨':(10-todayCount)+' left today';document.getElementById('planLabel').innerText=isPremium?'💎 PREMIUM':'FREE Plan';document.getElementById('dashPlan').innerText=isPremium?'💎 PREMIUM':'FREE';if(isPremium){document.getElementById('premiumBox').innerHTML='<h3>💎 You Are Premium! ✨</h3><p>Enjoy Unlimited Chats + Videos + Voice!</p>';}}
+function updateStats(){document.getElementById('statChats').innerText=chatCount;document.getElementById('statVideos').innerText=videoCount;document.getElementById('statImages').innerText=imageCount;document.getElementById('freeLeft').innerText=isPremium?'Unlimited ✨':(10-todayCount)+' left today';document.getElementById('planLabel').innerText=isPremium?'💎 PREMIUM':'FREE Plan';document.getElementById('dashPlan').innerText=isPremium?'💎 PREMIUM':'FREE';if(isPremium){document.getElementById('premiumBox').innerHTML='<h3>💎 You Are Premium! ✨</h3><p>Enjoy Unlimited Chats + Pictures + Videos + Voice!</p>';}}
 updateStats();
 function toggleVoice(){voiceOn=!voiceOn;let b=document.getElementById('voiceBtn');b.innerText=voiceOn?'🔊':'🔇';b.className=voiceOn?'voice-btn on':'voice-btn';document.getElementById('voiceStatus').innerText=voiceOn?'ON':'OFF';if(!voiceOn){window.speechSynthesis.cancel();}else{speakText('Voice on');}}
 function speakText(text){if(!voiceOn)return;try{window.speechSynthesis.cancel();let clean=text.replace(/[*#_\\[\\]()]/g,'').replace(/https?:\\/\\/[^\\s]+/g,' link ').substring(0,600);let u=new SpeechSynthesisUtterance(clean);u.rate=1.0;u.pitch=1.0;u.lang='en-NG';let voices=window.speechSynthesis.getVoices();let female=voices.find(v=>v.name.toLowerCase().includes('female')||v.name.toLowerCase().includes('zira')||v.name.toLowerCase().includes('samantha')||v.name.toLowerCase().includes('google us english'));if(female)u.voice=female;window.speechSynthesis.speak(u);}catch(e){}}
@@ -161,12 +168,65 @@ function openPremium(){document.getElementById('premiumModal').classList.add('sh
 function closePremium(){document.getElementById('premiumModal').classList.remove('show');}
 function payWhatsApp(){let msg=encodeURIComponent('Hi Celestine! I want to pay ₦1,000 for Celestine AI Premium. Please send me my Premium Code 🙏');window.open('https://wa.me/2347011175105?text='+msg,'_blank');}
 function unlockPremium(){let code=document.getElementById('premiumCodeInput').value.trim()||document.getElementById('codeInput').value.trim();if(code==='CELESTINE-VIP-2026'){localStorage.setItem('cel_premium','yes');isPremium=true;alert('🎉 Welcome to Premium!');closePremium();updateStats();}else{alert('❌ Wrong code. Pay on WhatsApp to get correct code.');}}
-function updateClock(){let now=new Date();let timeStr=now.toLocaleTimeString('en-NG',{timeZone:'Africa/Lagos',hour:'2-digit',minute:'2-digit',second:'2-digit'});let dateStr=now.toLocaleDateString('en-NG',{timeZone:'Africa/Lagos',weekday:'long',year:'numeric',month:'long',day:'numeric'});document.getElementById('dashClock').innerText=timeStr;document.getElementById('dashDate').innerText=dateStr;document.getElementById('infoDate').innerText=dateStr;document.getElementById('infoTime').innerText=timeStr;}
+function updateClock(){let now=new Date();let timeStr=now.toLocaleTimeString('en-NG',{timeZone:'Africa/Lagos',hour:'2-digit',minute:'2-digit',second:'2-digit'});let dateStr=now.toLocaleDateString('en-NG',{timeZone:'Africa/Lagos',weekday:'long',year:'numeric',month:'long',day:'numeric'});document.getElementById('dashClock').innerText=timeStr;document.getElementById('infoDate').innerText=dateStr;document.getElementById('infoTime').innerText=timeStr;}
 setInterval(updateClock,1000);updateClock();
 function showDashboard(){document.getElementById('dashboard').classList.add('show');document.getElementById('chat').style.display='none';document.getElementById('inputArea').style.display='none';document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));document.getElementById('navDash').classList.add('active');}
 function showChat(){document.getElementById('dashboard').classList.remove('show');document.getElementById('chat').style.display='block';document.getElementById('inputArea').style.display='block';document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));document.getElementById('navChat').classList.add('active');}
 function setMode(m,el){if(m==='video'&&!isPremium){openPremium();return;}mode=m;document.getElementById('btnChat').className=m=='chat'?'active':'';document.getElementById('btnVideo').className=m=='video'?'active':'';document.getElementById('prompt').placeholder=m=='chat'?'Message Celestine AI...':'Describe your video...';}
-async function send(){let p=document.getElementById('prompt').value.trim();if(!p)return;if(!isPremium&&todayCount>=10){openPremium();alert('You don use your 10 free chats for today! Go Premium ₦1,000 for unlimited.');return;}document.getElementById('welcome').style.display='none';let chat=document.getElementById('chat');chat.innerHTML+='<div class="msg user"><div class="avatar">👤</div><div class="msg-text">'+p.replace(/</g,'&lt;')+'</div></div>';let id='ai'+Date.now();chat.innerHTML+='<div class="msg ai" id="'+id+'"><div class="avatar">✨</div><div class="msg-text">'+(mode=='chat'?'Thinking...':'Generating video...')+'<br><div class="loader"></div></div></div>';document.getElementById('prompt').value='';chat.scrollTop=chat.scrollHeight;let url=mode=='chat'?'/chat':'/generate';let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p})});let d=await r.json();let el=document.getElementById(id).querySelector('.msg-text');if(mode=='chat'){let reply=d.reply||'Error, try again';let safe=reply.replace(/</g,'&lt;');el.innerHTML=safe+'<br><button class="speak-btn" onclick="speakText(this.parentElement.innerText)">🔊 Listen</button>';speakText(reply);saveToHistory(p,reply);chatCount++;todayCount++;localStorage.setItem('cel_chats',chatCount);localStorage.setItem('cel_today',todayCount);updateStats();}else{if(d.video_url){el.innerHTML='Here is your video! ✅<br><video controls src="'+d.video_url+'"></video><br><a href="'+d.video_url+'" download>⬇️ Download Video</a>';videoCount++;localStorage.setItem('cel_videos',videoCount);updateStats();}else{el.innerText='Video needs Replicate credit.';}}chat.scrollTop=chat.scrollHeight;}
+async function handleImage(input){
+  let file=input.files[0]; if(!file) return;
+  showChat();
+  document.getElementById('welcome').style.display='none';
+  let reader=new FileReader();
+  reader.onload=function(e){
+    lastImageUrl=e.target.result;
+    let chat=document.getElementById('chat');
+    chat.innerHTML+='<div class="msg user"><div class="avatar">👤</div><div class="msg-text">📸 I upload this picture:<br><img src="'+lastImageUrl+'"></div></div>';
+    chat.innerHTML+='<div class="msg ai" id="imgAnalyzing"><div class="avatar">✨</div><div class="msg-text">Reading your picture... 📖<br><div class="loader"></div></div></div>';
+    chat.scrollTop=chat.scrollHeight;
+    document.getElementById('imgPreview').src=lastImageUrl; document.getElementById('imgPreview').style.display='block';
+    document.getElementById('prompt').placeholder='Ask me about this picture... e.g. Wetin dey here? Solve am!';
+    imageCount++; localStorage.setItem('cel_images',imageCount); updateStats();
+    // OCR - Read text inside picture
+    Tesseract.recognize(e.target.result,'eng',{logger:m=>{}}).then(({data:{text}})=>{
+      lastImageText=text.trim();
+      let el=document.getElementById('imgAnalyzing'); if(!el) return;
+      let reply='';
+      if(lastImageText.length>10){
+        reply='✅ I don read your picture!\\n\\n📝 Text I see inside:\\n"'+lastImageText.substring(0,800)+'"\\n\\nNow ask me: "Solve am" / "Explain am" / "Summarize am" — I go help you!';
+      } else {
+        reply='✅ I don see your picture! 📸\\n\\nE be fine picture. Tell me wetin you want make I do with am:\\n\\n• "Describe am" - I go describe wetin I see\\n• "Solve am" - If na homework\\n• "How much be am?" - If na product\\n• "Make caption for am" - For Instagram/TikTok';
+      }
+      el.querySelector('.msg-text').innerHTML=reply.replace(/\\n/g,'<br>')+'<br><button class="speak-btn" onclick="speakText(this.parentElement.innerText)">🔊 Listen</button>';
+      saveToHistory('📸 [Uploaded Picture] '+ (lastImageText?lastImageText.substring(0,100):'Picture'), reply);
+      speakText(reply);
+    }).catch(()=>{
+      let el=document.getElementById('imgAnalyzing'); if(el) el.querySelector('.msg-text').innerHTML='✅ I don see your picture! Tell me wetin you want make I do with am?';
+    });
+  };
+  reader.readAsDataURL(file);
+  input.value='';
+}
+async function send(){
+  let p=document.getElementById('prompt').value.trim();
+  if(!p && !lastImageText) return;
+  if(!p && lastImageText) p='Wetin dey this picture?';
+  if(!isPremium&&todayCount>=10){openPremium();alert('You don use your 10 free chats for today! Go Premium ₦1,000 for unlimited.');return;}
+  document.getElementById('welcome').style.display='none';
+  let chat=document.getElementById('chat');
+  let showMsg=p;
+  if(lastImageUrl){ showMsg+='<br><img src="'+lastImageUrl+'" style="max-width:250px;border-radius:10px;margin-top:8px">'; }
+  chat.innerHTML+='<div class="msg user"><div class="avatar">👤</div><div class="msg-text">'+showMsg.replace(/</g,'&lt;').replace(/&lt;br&gt;/g,'<br>').replace(/&lt;img[^&]*&gt;/g,'') + (lastImageUrl?'<br><img src="'+lastImageUrl+'" style="max-width:250px;border-radius:10px;margin-top:8px">':'') +'</div></div>';
+  let id='ai'+Date.now();chat.innerHTML+='<div class="msg ai" id="'+id+'"><div class="avatar">✨</div><div class="msg-text">'+(mode=='chat'?'Thinking...':'Generating video...')+'<br><div class="loader"></div></div></div>';
+  document.getElementById('prompt').value='';chat.scrollTop=chat.scrollHeight;
+  let fullPrompt=p;
+  if(lastImageText){ fullPrompt='User uploaded a picture. Text inside picture: "'+lastImageText+'". User asks: '+p+' . Answer based on the picture text. If na maths, solve am step by step. If na product, give selling advice. If na document, summarize am.'; }
+  let url=mode=='chat'?'/chat':'/generate';
+  let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:fullPrompt})});
+  let d=await r.json();let el=document.getElementById(id).querySelector('.msg-text');
+  if(mode=='chat'){let reply=d.reply||'Error, try again';let safe=reply.replace(/</g,'&lt;');el.innerHTML=safe+'<br><button class="speak-btn" onclick="speakText(this.parentElement.innerText)">🔊 Listen</button>';speakText(reply);saveToHistory(p,reply);chatCount++;todayCount++;localStorage.setItem('cel_chats',chatCount);localStorage.setItem('cel_today',todayCount);updateStats();}else{if(d.video_url){el.innerHTML='Here is your video! ✅<br><video controls src="'+d.video_url+'"></video><br><a href="'+d.video_url+'" download>⬇️ Download Video</a>';videoCount++;localStorage.setItem('cel_videos',videoCount);updateStats();}else{el.innerText='Video needs Replicate credit.';}}
+  chat.scrollTop=chat.scrollHeight;
+}
 document.getElementById('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
 </script></body></html>
 """
@@ -189,13 +249,13 @@ def chat():
         if any(x in low for x in ["what date","today's date","what day","date today","what is today"]):
             return jsonify({"reply": f"📅 Today is {date_str}\n⏰ Time now is {time_str} (Lagos Time)"})
         if "dashboard" in low:
-            return jsonify({"reply": f"📊 DASHBOARD:\n\n💬 Total Chats: {STATS['chats']}\n🎬 Videos Made: {STATS['videos']}\n⏰ Time: {time_str}\n📅 Date: {date_str}\n📍 Lagos, Nigeria\n🤖 Status: Online"})
+            return jsonify({"reply": f"📊 DASHBOARD:\n\n💬 Total Chats: {STATS['chats']}\n🎬 Videos Made: {STATS['videos']}\n📸 Pictures: {STATS['images']}\n⏰ Time: {time_str}\n📅 Date: {date_str}\n📍 Lagos, Nigeria\n🤖 Status: Online"})
         if low in ["hi","hello","hey","yo"]:
-            return jsonify({"reply": f"Hi! 😊 How are you? I'm Celestine AI!\n\n⏰ Time: {time_str}\n📅 Date: {date_str}\n\nWhat can I help you with today?"})
+            return jsonify({"reply": f"Hi! 😊 How are you? I'm Celestine AI!\n\n⏰ Time: {time_str}\n📅 Date: {date_str}\n\nWhat can I help you with today? You fit also upload picture!"})
         if "how are you" in low:
             return jsonify({"reply": "I'm doing very well, thank you! 😊 How about you?"})
         if "who are you" in low or "your name" in low:
-            return jsonify({"reply": "I'm Celestine AI! ✨ A smart AI made in Lagos, Nigeria. I can chat, answer questions, help with homework, write stories, give business ideas, and make videos."})
+            return jsonify({"reply": "I'm Celestine AI! ✨ A smart AI made in Lagos, Nigeria. I can chat, read pictures, answer questions, help with homework, write stories, give business ideas, and make videos."})
         if low in ["bye","goodbye"]:
             return jsonify({"reply": "Bye bye! 👋 Take care, God bless you! ❤️"})
         if "thank" in low:
@@ -206,7 +266,7 @@ def chat():
                 return jsonify({"reply": f"The answer is: {m[0]} = {eval(m[0])} ✅"})
         except: pass
         try:
-            url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt) + "?model=openai&system=" + urllib.parse.quote("You are Celestine AI, a very smart friendly AI from Lagos. Answer any question fully, clearly, in simple English. Keep answers short for voice, under 150 words.")
+            url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt) + "?model=openai&system=" + urllib.parse.quote("You are Celestine AI, a very smart friendly AI from Lagos. Answer any question fully, clearly, in simple English. If user uploaded a picture with text, solve/explain it step by step. Keep answers short for voice, under 200 words.")
             r = requests.get(url, timeout=25, headers={"User-Agent":"Mozilla/5.0"})
             if r.status_code == 200 and len(r.text.strip()) > 20:
                 txt = r.text.strip()
