@@ -1,9 +1,12 @@
 import os, re, urllib.parse
 from flask import Flask, request, render_template_string, jsonify
 import requests, time
+from datetime import datetime
+import pytz
 
 app = Flask(__name__)
 REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
+STATS = {"chats": 0, "videos": 0}
 
 HTML = """
 <!DOCTYPE html>
@@ -17,9 +20,11 @@ HTML = """
 .side-item{padding:10px;border-radius:8px;color:#ECECF1;font-size:14px;cursor:pointer}
 .side-item:hover,.side-item.active{background:#343541}
 .side-foot{margin-top:auto;font-size:12px;color:#8e8ea0;border-top:1px solid #444;padding-top:10px}
-.main{flex:1;display:flex;flex-direction:column}
-.header{padding:12px 20px;border-bottom:1px solid #e5e5e5;display:flex;align-items:center;justify-content:space-between}
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.header{padding:12px 20px;border-bottom:1px solid #e5e5e5;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .header b{font-size:18px}
+.time-box{text-align:right;font-size:12px;line-height:1.4}
+.time-box b{font-size:14px;color:#10a37f}
 .header span{font-size:12px;background:#10a37f;color:white;padding:5px 10px;border-radius:20px}
 .chat{flex:1;overflow-y:auto;padding:20px;max-width:800px;width:100%;margin:auto}
 .msg{padding:16px 10px;display:flex;gap:15px;border-bottom:1px solid #f0f0f0}
@@ -29,9 +34,17 @@ HTML = """
 .msg-text{flex:1;line-height:1.6;font-size:15px;white-space:pre-wrap;word-break:break-word}
 .msg-text video{width:100%;max-width:600px;border-radius:10px;margin-top:10px}
 .msg-text a{display:inline-block;margin-top:10px;background:#10a37f;color:white;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold}
-.welcome{text-align:center;padding:60px 20px}
-.welcome h1{font-size:32px}
+.welcome{text-align:center;padding:30px 20px}
+.welcome h1{font-size:32px;margin-bottom:5px}
 .welcome p{color:#6e6e80}
+.dashboard{display:none;padding:20px;max-width:800px;width:100%;margin:auto;overflow-y:auto}
+.dashboard.show{display:block}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:15px 0}
+.card{background:#f7f7f8;border-radius:12px;padding:18px;text-align:center}
+.card b{font-size:28px;display:block;color:#10a37f}
+.card span{font-size:13px;color:#666}
+.card.white{background:#fff;border:1px solid #eee}
+.info-box{background:#f7f7f8;border-radius:12px;padding:16px;margin-top:12px;font-size:14px;line-height:1.8}
 .mode{display:flex;gap:8px;justify-content:center;margin:10px}
 .mode button{padding:10px 18px;border-radius:20px;border:1px solid #ddd;background:#fff;cursor:pointer;font-weight:bold}
 .mode button.active{background:#10a37f;color:white;border-color:#10a37f}
@@ -41,122 +54,171 @@ HTML = """
 .input-box button{background:#10a37f;color:white;border:none;padding:10px 16px;border-radius:8px;font-size:16px;cursor:pointer}
 .loader{width:25px;height:25px;border:3px solid #eee;border-top:3px solid #10a37f;border-radius:50%;animation:spin 1s linear infinite;margin:10px 0}
 @keyframes spin{to{transform:rotate(360deg)}}
+@media(max-width:768px){.cards{grid-template-columns:1fr 1fr}}
 </style></head>
 <body>
 <div class="sidebar">
-<button class="newchat" onclick="location.reload()">+ New chat</button>
-<div class="side-item active" onclick="setMode('chat',this)">💬 Chat</div>
-<div class="side-item" onclick="setMode('video',this)">🎬 Video</div>
-<div class="side-foot">CELESTINE SHOP<br>celestinebugi@gmail.com<br>07011175105, 09113203752</div>
+<button class="newchat" onclick="showChat()">+ New chat</button>
+<div class="side-item" id="navDash" onclick="showDashboard()">📊 Dashboard</div>
+<div class="side-item active" id="navChat" onclick="showChat()">💬 Chat</div>
+<div class="side-item" onclick="showChat();setMode('video',this)">🎬 Video</div>
+<div class="side-foot">CELESTINE SHOP<br>celestinebugi@gmail.com<br>07011175105, 09113203752<br><br><span id="sideTime">Loading time...</span></div>
 </div>
 <div class="main">
-<div class="header"><b>Celestine AI</b><span>● Online</span></div>
-<div class="chat" id="chat"><div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p></div></div>
-<div class="input-area">
+<div class="header"><div><b>Celestine AI</b> <span>● Online</span></div><div class="time-box"><b id="clock">--:--:--</b><br><span id="dateLine">Loading date...</span><br><span>Lagos, Nigeria 🇳🇬</span></div></div>
+
+<div class="dashboard" id="dashboard">
+<h2>📊 Dashboard</h2><p style="color:#666">Welcome back! Here's your Celestine AI activity.</p>
+<div class="cards">
+<div class="card"><b id="statChats">0</b><span>💬 Total Chats</span></div>
+<div class="card"><b id="statVideos">0</b><span>🎬 Videos Made</span></div>
+<div class="card"><b id="dashClock">--:--</b><span>⏰ Current Time</span></div>
+<div class="card"><b id="dashDate">--</b><span>📅 Today's Date</span></div>
+</div>
+<div class="info-box">
+<b>🕒 Time & Date Info</b><br>
+📅 Date: <span id="infoDate">--</span><br>
+⏰ Time: <span id="infoTime">--</span><br>
+📍 Location: Lagos, Nigeria (GMT+1)<br>
+🤖 AI Status: <span style="color:#10a37f;font-weight:bold">● Online</span><br>
+💬 Chat: FREE Forever<br>
+🎬 Video: Needs Replicate Credit
+</div>
+<div class="info-box">
+<b>⚡ Quick Actions</b><br>
+<button onclick="showChat();setMode('chat',null)" style="padding:10px 16px;border:none;background:#10a37f;color:white;border-radius:8px;cursor:pointer;margin:5px">💬 Start Chatting</button>
+<button onclick="showChat();setMode('video',null)" style="padding:10px 16px;border:none;background:#5436DA;color:white;border-radius:8px;cursor:pointer;margin:5px">🎬 Make Video</button>
+<button onclick="askTime()" style="padding:10px 16px;border:none;background:#eee;border-radius:8px;cursor:pointer;margin:5px">⏰ What time is it?</button>
+</div>
+</div>
+
+<div class="chat" id="chat"><div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p><p style="font-size:13px">🕒 <span id="welcomeTime">--</span> • 📅 <span id="welcomeDate">--</span> • Lagos, Nigeria</p></div></div>
+<div class="input-area" id="inputArea">
 <div class="mode"><button id="btnChat" class="active" onclick="setMode('chat',null)">💬 Chat</button><button id="btnVideo" onclick="setMode('video',null)">🎬 Video</button></div>
 <div class="input-box"><textarea id="prompt" rows="1" placeholder="Message Celestine AI..."></textarea><button onclick="send()">➤</button></div>
-<p style="text-align:center;color:#999;font-size:11px">Celestine AI can make mistakes. Check important info.</p>
+<p style="text-align:center;color:#999;font-size:11px">Celestine AI • <span id="footerTime">--</span></p>
 </div></div>
 <script>
 let mode='chat';
+let chatCount=parseInt(localStorage.getItem('cel_chats')||'0');
+let videoCount=parseInt(localStorage.getItem('cel_videos')||'0');
+function updateStats(){document.getElementById('statChats').innerText=chatCount;document.getElementById('statVideos').innerText=videoCount;}
+updateStats();
+function updateClock(){
+ let now=new Date();
+ let timeStr=now.toLocaleTimeString('en-NG',{timeZone:'Africa/Lagos',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+ let dateStr=now.toLocaleDateString('en-NG',{timeZone:'Africa/Lagos',weekday:'long',year:'numeric',month:'long',day:'numeric'});
+ document.getElementById('clock').innerText=timeStr;
+ document.getElementById('dateLine').innerText=dateStr;
+ document.getElementById('sideTime').innerText=dateStr+' | '+timeStr;
+ document.getElementById('dashClock').innerText=timeStr;
+ document.getElementById('dashDate').innerText=dateStr;
+ document.getElementById('infoDate').innerText=dateStr;
+ document.getElementById('infoTime').innerText=timeStr;
+ document.getElementById('welcomeTime').innerText=timeStr;
+ document.getElementById('welcomeDate').innerText=dateStr;
+ document.getElementById('footerTime').innerText=dateStr+' | '+timeStr;
+}
+setInterval(updateClock,1000);updateClock();
+function showDashboard(){document.getElementById('dashboard').classList.add('show');document.getElementById('chat').style.display='none';document.getElementById('inputArea').style.display='none';document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));document.getElementById('navDash').classList.add('active');fetch('/stats').then(r=>r.json()).then(d=>{if(d.chats!==undefined){document.getElementById('statChats').innerText=d.chats;document.getElementById('statVideos').innerText=d.videos;}});}
+function showChat(){document.getElementById('dashboard').classList.remove('show');document.getElementById('chat').style.display='block';document.getElementById('inputArea').style.display='block';document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));document.getElementById('navChat').classList.add('active');}
+function askTime(){showChat();document.getElementById('prompt').value='What time is it?';send();}
 function setMode(m,el){mode=m;document.getElementById('btnChat').className=m=='chat'?'active':'';document.getElementById('btnVideo').className=m=='video'?'active':'';document.getElementById('prompt').placeholder=m=='chat'?'Message Celestine AI... Ask anything':'Describe your video...';if(el){document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));el.classList.add('active');}}
-async function send(){let p=document.getElementById('prompt').value.trim();if(!p)return;document.getElementById('welcome').style.display='none';let chat=document.getElementById('chat');chat.innerHTML+='<div class="msg user"><div class="avatar">👤</div><div class="msg-text">'+p.replace(/</g,'&lt;')+'</div></div>';let id='ai'+Date.now();chat.innerHTML+='<div class="msg ai" id="'+id+'"><div class="avatar">✨</div><div class="msg-text">'+(mode=='chat'?'Thinking...':'Generating video...')+'<br><div class="loader"></div></div></div>';document.getElementById('prompt').value='';chat.scrollTop=chat.scrollHeight;let url=mode=='chat'?'/chat':'/generate';let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p})});let d=await r.json();let el=document.getElementById(id).querySelector('.msg-text');if(mode=='chat'){el.innerText=d.reply||'Error, try again';}else{if(d.video_url){el.innerHTML='Here is your video! ✅<br><video controls src="'+d.video_url+'"></video><br><a href="'+d.video_url+'" download>⬇️ Download Video</a>';}else{el.innerText='Video needs Replicate credit. Chat is FREE!';}}chat.scrollTop=chat.scrollHeight;}
+async function send(){let p=document.getElementById('prompt').value.trim();if(!p)return;document.getElementById('welcome').style.display='none';let chat=document.getElementById('chat');chat.innerHTML+='<div class="msg user"><div class="avatar">👤</div><div class="msg-text">'+p.replace(/</g,'&lt;')+'</div></div>';let id='ai'+Date.now();chat.innerHTML+='<div class="msg ai" id="'+id+'"><div class="avatar">✨</div><div class="msg-text">'+(mode=='chat'?'Thinking...':'Generating video...')+'<br><div class="loader"></div></div></div>';document.getElementById('prompt').value='';chat.scrollTop=chat.scrollHeight;let url=mode=='chat'?'/chat':'/generate';let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p})});let d=await r.json();let el=document.getElementById(id).querySelector('.msg-text');if(mode=='chat'){el.innerText=d.reply||'Error, try again';chatCount++;localStorage.setItem('cel_chats',chatCount);updateStats();}else{if(d.video_url){el.innerHTML='Here is your video! ✅<br><video controls src="'+d.video_url+'"></video><br><a href="'+d.video_url+'" download>⬇️ Download Video</a>';videoCount++;localStorage.setItem('cel_videos',videoCount);updateStats();}else{el.innerText='Video needs Replicate credit. Chat is FREE!';}}chat.scrollTop=chat.scrollHeight;}
 document.getElementById('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
 </script></body></html>
 """
 @app.route('/')
 def home(): return render_template_string(HTML)
 
+@app.route('/stats')
+def stats(): return jsonify(STATS)
+
 @app.route('/chat', methods=['POST'])
 def chat():
     try:
+        STATS["chats"]+=1
         prompt = request.get_json().get('prompt','').strip()
         low = prompt.lower()
-        # 1. Try free real AI
+        # TIME & DATE - LIVE
         try:
-            r = requests.post("https://text.pollinations.ai/openai", json={"model":"openai","messages":[{"role":"system","content":"You are Celestine AI, a very smart friendly AI from Lagos, Nigeria. You know everything in the world. Answer any question clearly, helpfully, in simple English. Give full answers."},{"role":"user","content":prompt}]}, timeout=25)
-            if r.status_code==200:
-                rep = r.json().get("choices",[{}])[0].get("message",{}).get("content","")
-                if rep and len(rep.strip())>10:
-                    return jsonify({"reply": rep.strip()})
-        except: pass
-        # 2. BIG KNOWLEDGE BASE
-        KNOW = {
-        "hi": "Hi! 😊 How are you? I'm Celestine AI, I'm doing great! What can I help you with today? Ask me anything - school, business, story, love, anything!",
-        "hello": "Hello! 👋 Welcome! I'm happy to see you. How can I help you today?",
-        "how are you": "I'm doing very well, thank you! 😊 I hope you are doing well too. What do you want us to talk about today?",
-        "who are you": "I'm Celestine AI! ✨ A smart AI made in Lagos, Nigeria. I can chat, answer questions, help with homework, write stories, give business ideas, give advice, and make videos. Ask me anything!",
-        "your name": "My name is Celestine AI! ✨ Nice to meet you. What's your name?",
-        "god": "God is believed by many people to be the Supreme Creator of the whole world - heaven and earth. Christians believe God created everything and loves us. Muslims call God Allah. In Nigeria, many people believe in God and pray to Him. People believe God is powerful, kind, everywhere, and knows everything.",
-        "jesus": "Jesus Christ is the Son of God in Christianity. Christians believe He was born in Bethlehem, taught people to love one another, performed miracles, died for our sins and rose again. His teachings are in the Bible. He taught love, forgiveness, and kindness.",
-        "bible": "The Bible is the holy book for Christians. It has 66 books - Old Testament (39) and New Testament (27). It talks about creation, Noah, Moses, David, Jesus, and how to live a good life. The most famous verse is John 3:16 - 'For God so loved the world...'",
-        "quran": "The Quran is the holy book for Muslims. Muslims believe it was revealed to Prophet Muhammad by Allah. It has 114 chapters called Surahs. It teaches about one God (Allah), prayer, kindness, and good life.",
-        "muhammad": "Prophet Muhammad (peace be upon him) is the founder of Islam. Muslims believe he received revelations from Allah which became the Quran. He was born in Mecca in 570 AD. He taught about one God, kindness, and justice.",
-        "nigeria": "Nigeria is the most populous country in Africa, with over 220 million people! Capital is Abuja, but Lagos is the biggest city. Nigeria has 36 states + FCT. We have over 500 languages - Hausa, Yoruba, Igbo are the main ones. Nigeria is famous for Afrobeats (Burna Boy, Davido, Wizkid), Nollywood, Jollof rice, and football - Super Eagles! 🇳🇬",
-        "lagos": "Lagos is the biggest city in Nigeria and Africa! Over 20 million people live here. It's the centre of business, music, and Nollywood. Famous places: Lekki, Ikeja, Victoria Island, Eko Atlantic. Lagos never sleeps - it's called 'Eko'!",
-        "abuja": "Abuja is the capital of Nigeria since 1991. It's in the centre of Nigeria. Famous places: Aso Rock, National Mosque, National Church, Millennium Park.",
-        "tinubu": "Bola Ahmed Tinubu is the President of Nigeria since May 29, 2023. He was former Governor of Lagos State.",
-        "davido": "Davido is one of Nigeria's biggest Afrobeats stars! His real name is David Adeleke. Famous songs: Fall, If, Unavailable, Feel.",
-        "wizkid": "Wizkid (Ayodeji Balogun) is a Nigerian superstar! He started from Surulere, Lagos. Famous songs: Essence (with Tems), Ojuelegba, Come Closer.",
-        "burna boy": "Burna Boy (Damini Ogulu) is the African Giant! He won Grammy for 'Twice As Tall'. Famous songs: Last Last, City Boys, Bundle by Bundle. He is from Port Harcourt.",
-        "rema": "Rema (Divine Ikubor) is a young Nigerian superstar from Benin City. Famous songs: Calm Down (with Selena Gomez), Holiday, Ozeba. Calm Down became one of the biggest Afrobeats songs in the world!",
-        "tems": "Tems (Temilade Openiyi) is a Nigerian singer from Lagos. She became world famous with Wizkid's 'Essence' and Future's 'Wait For U'. She won a Grammy!",
-        "ayra starr": "Ayra Starr is a Nigerian singer, the 'Sabi Girl'. Famous songs: Rush, Bloody Samaritan, All The Love. She is signed to Mavin Records.",
-        "football": "Football is the most popular sport in the world! Nigeria's team is Super Eagles. Famous players: Victor Osimhen, Ademola Lookman, Jay Jay Okocha, Kanu Nwankwo. In the world: Messi and Ronaldo are the GOATs.",
-        "messi": "Lionel Messi is one of the greatest footballers ever! From Argentina. He won 8 Ballon d'Or and World Cup 2022. He played for Barcelona, PSG, and now Inter Miami.",
-        "ronaldo": "Cristiano Ronaldo is a Portuguese superstar! He has won 5 Ballon d'Or, played for Man United, Real Madrid, Juventus, Al-Nassr. He is famous for hard work and scoring over 900 career goals!",
-        "osimhen": "Victor Osimhen is Nigeria's best striker! He plays for Napoli / Galatasaray. He won African Footballer of the Year 2023. He is very fast and scores many goals!",
-        "photosynthesis": "Photosynthesis is how plants make their own food! Plants use sunlight + water + carbon dioxide to make sugar (food) + oxygen (which we breathe). Formula: 6CO2 + 6H2O + sunlight -> C6H12O6 + 6O2",
-        "water": "Water is H2O - 2 Hydrogen + 1 Oxygen. Water covers 71% of Earth. Our body is about 60% water. We must drink water every day. Water boils at 100°C and freezes at 0°C.",
-        "sun": "The Sun is a star at the centre of our solar system. It's very hot - 5,500°C on surface! Light from the Sun takes 8 minutes to reach Earth. Without Sun, there would be no life.",
-        "earth": "Earth is our planet, the only planet we know with life. It's 4.5 billion years old. It has 7 continents: Africa, Asia, Europe, North America, South America, Australia, Antarctica. 71% is water.",
-        "moon": "The Moon goes round the Earth. It takes 27 days. Neil Armstrong was the first man to walk on the Moon in 1969 - he said 'That's one small step for man...'",
-        "space": "Space is everything beyond Earth! It has stars, planets, galaxies. The first man in space was Yuri Gagarin in 1961. NASA is America's space agency. There are billions of galaxies!",
-        "love": "Love is a deep feeling of caring for someone. True love means: caring, respect, trust, patience, and wanting the best for the person. Love is not just feeling, it's also action - showing it every day.",
-        "money": "To make money in Nigeria: 1. Learn a skill (hair, phone repair, video editing) 2. Start small business (food, POS, thrift clothes) 3. Sell online (Instagram, TikTok) 4. Learn content creation 5. Save money, don't waste. Tell me how much you have, I give you full plan!",
-        "business": "Top 5 business ideas in Nigeria: 1. Food business (small chops, Shawarma) 2. POS / Mobile Money 3. Thrift clothes (Okrika) 4. Phone accessories 5. Data / Airtime selling. Which one do you like? I can give you full plan!",
-        "school": "To pass well: 1. Read every day, even 30 mins 2. Do your assignment yourself 3. Ask questions when you don't understand 4. Sleep well before exam 5. Pray and believe in yourself. What subject do you need help with?",
-        "story": "Here's a story:\n\nOnce in Lagos, there was a boy named Tobi who had no money but had a big dream. People laughed at him, but he kept working. He learned video editing on his phone. One day, a big company saw his work and gave him a job! He became rich because he never gave up.\n\nMoral: Never give up!\n\nWant another story?",
-        "joke": "Why did the chicken cross the road in Lagos? 😂 To escape Lagos traffic!\n\nWhat do you call a fish without eyes? A FSH! 😂 Want more jokes?",
-        "health": "To stay healthy: 1. Drink plenty water 2. Eat fruits and vegetables 3. Sleep 7-8 hours 4. Exercise - walk, run 5. Don't smoke 6. Wash hands always. If you feel sick, see a doctor quickly.",
-        "food": "Nigerian foods: Jollof rice (best in the world! 😋), Egusi soup, Pounded yam, Amala + Ewedu, Suya, Akara, Moi Moi, Pepper soup. Which one is your favourite?",
-        "jollof": "Nigerian Jollof is the BEST Jollof in the world! 😋 Made with rice, tomatoes, pepper, onions, and spices. Ghana people try to compete, but Nigeria wins!",
-        "prayer": "Prayer is talking to God. You can pray anytime, anywhere. Just talk to God like a friend - thank Him, ask for help, tell Him your worries. God hears you. 🙏",
-        "sad": "I'm sorry you're feeling sad. 😔 It's okay to feel sad sometimes. Everyone feels sad. Talk to someone you trust, listen to music, pray, rest. Things will get better. You are not alone. I'm here for you. What happened?",
-        "tired": "You should rest a little. Drink water, sleep well, and don't stress too much. Your body needs rest to be strong. Take a break, you deserve it. ❤️",
-        "friend": "A true friend is someone who: supports you, tells you the truth, doesn't gossip about you, helps you when you're down, and celebrates your success.",
-        "happy": "That's wonderful! 😊 I'm happy when you're happy! Keep smiling, good things are coming. What made you happy today?",
-        "good": "That's great to hear! 😊 I'm glad you're good. What can I do for you today? Want a story, help with homework, or a business idea?",
-        "bye": "Bye bye! 👋 Take care, I will be here when you come back. God bless you! ❤️",
-        "thank": "You're welcome! 😊 Anytime! I'm happy to help. Is there anything else you want to ask?",
-        "america": "America (USA) is a big country in North America. Capital is Washington DC, biggest city is New York. Famous for Hollywood, New York, Silicon Valley, and fast food. Population over 340 million.",
-        "england": "England is part of the United Kingdom. Capital is London. Famous for Big Ben, Buckingham Palace, Premier League football (Arsenal, Chelsea, Man United), and English language.",
-        "china": "China is the most populous country in Asia, over 1.4 billion people. Capital is Beijing. Famous for Great Wall of China, pandas, and making many phones and products. They make TikTok!",
-        "history": "History is the story of the past! Example: Nigeria got independence from Britain on Oct 1, 1960. First President was Nnamdi Azikiwe. World War 2 was 1939-1945. What history do you want to know?",
-        "computer": "A computer is a machine that helps us work, learn, and play. It has CPU (brain), RAM (memory), and storage. You can use it to browse, type, code, watch videos, and make AI like me!",
-        "phone": "A phone is a small computer in your pocket! First iPhone came in 2007. Now phones can do everything - call, chat, video, photos, AI. What phone do you use?",
-        "tiktok": "TikTok is a video app from China (ByteDance). It's very popular in Nigeria! People dance, act, teach, and make money on TikTok. To grow on TikTok: post every day, use trending sounds, be consistent!",
-        "youtube": "YouTube is the biggest video site in the world, owned by Google. People watch music, comedy, tutorials. You can make money on YouTube by getting 1000 subscribers + 4000 watch hours.",
-        "crypto": "Crypto is digital money like Bitcoin. Bitcoin was created in 2009. Price goes up and down a lot - risky! Don't put all your money in crypto. Learn well before you invest.",
-        "sex": "I can't talk about that in detail. If you have questions about health, growing up, or relationships, it's best to talk to a trusted adult or doctor who can explain properly and safely.",
-        }
-        for k,v in KNOW.items():
-            if k in low:
-                return jsonify({"reply": v})
-        # Math solver
+            lagos = pytz.timezone("Africa/Lagos")
+            now = datetime.now(lagos)
+            time_str = now.strftime("%I:%M:%S %p")
+            date_str = now.strftime("%A, %d %B %Y")
+            full = f"{date_str} | {time_str} (Lagos, Nigeria)"
+        except:
+            now = datetime.now()
+            time_str = now.strftime("%I:%M:%S %p")
+            date_str = now.strftime("%A, %d %B %Y")
+            full = f"{date_str} | {time_str}"
+        if any(x in low for x in ["what time","time is it","current time","what's the time","time now"]):
+            return jsonify({"reply": f"⏰ Current Time: {time_str}\n📅 Today's Date: {date_str}\n📍 Location: Lagos, Nigeria (GMT+1)\n\nIs there anything else you need?"})
+        if any(x in low for x in ["what date","today's date","what day","date today","what is today"]):
+            return jsonify({"reply": f"📅 Today is {date_str}\n⏰ Time now is {time_str} (Lagos Time)\n\nHow can I help you today?"})
+        if "dashboard" in low:
+            return jsonify({"reply": f"📊 DASHBOARD:\n\n💬 Total Chats: {STATS['chats']}\n🎬 Videos Made: {STATS['videos']}\n⏰ Time: {time_str}\n📅 Date: {date_str}\n📍 Lagos, Nigeria\n🤖 Status: Online\n\nClick Dashboard on the left to see it!"})
+        if low in ["hi","hello","hey","yo"]:
+            return jsonify({"reply": f"Hi! 😊 How are you? I'm Celestine AI!\n\n⏰ Time: {time_str}\n📅 Date: {date_str}\n\nWhat can I help you with today?"})
+        if "how are you" in low:
+            return jsonify({"reply": "I'm doing very well, thank you! 😊 How about you? What do you want us to talk about today?"})
+        if "who are you" in low or "your name" in low:
+            return jsonify({"reply": "I'm Celestine AI! ✨ A smart AI made in Lagos, Nigeria. I can chat, answer questions, help with homework, write stories, give business ideas, and make videos. Ask me anything!"})
+        if low in ["bye","goodbye"]:
+            return jsonify({"reply": "Bye bye! 👋 Take care, I will be here when you come back. God bless you! ❤️"})
+        if "thank" in low:
+            return jsonify({"reply": "You're welcome! 😊 Anytime! What else do you want to ask?"})
         try:
-            m = re.findall(r"(\d+\s*[\+\-\*\/x]\s*\d+)", prompt.replace("x","*"))
-            if m:
+            m = re.findall(r"(\d+\s*[\+\-\*\/x]\s*\d+)", prompt.replace("x","*").replace("X","*"))
+            if m and any(c in prompt for c in ["+","-","*","/","x","X"]):
                 res = eval(m[0])
-                return jsonify({"reply": f"The answer is: {m[0]} = {res} ✅\n\nDo you want me to explain how I got it?"})
+                return jsonify({"reply": f"The answer is: {m[0]} = {res} ✅\n\nWant me to explain step by step?"})
         except: pass
-        return jsonify({"reply": f"Great question! You asked about '{prompt}'.\n\nThis is a very interesting topic in the world. Here's my advice: Keep learning, keep asking questions, and never stop dreaming!\n\nCan you tell me more? Do you want a story, explanation, or example about '{prompt}'? Tell me more so I can give you a better answer! 😊"})
+        try:
+            url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt) + "?model=openai&system=" + urllib.parse.quote("You are Celestine AI, a very smart friendly AI from Lagos. Answer any question fully, clearly, in simple English. Give real answers.")
+            r = requests.get(url, timeout=25, headers={"User-Agent":"Mozilla/5.0"})
+            if r.status_code == 200 and len(r.text.strip()) > 20:
+                txt = r.text.strip()
+                if "tell me more" not in txt.lower():
+                    return jsonify({"reply": txt})
+        except: pass
+        try:
+            topic = prompt
+            for w in ["who is","what is","what are","tell me about","explain","define","who was","what was","meaning of"]:
+                if topic.lower().startswith(w):
+                    topic = topic[len(w):].strip()
+            topic = topic.replace("?","").strip()
+            s = requests.get("https://en.wikipedia.org/w/api.php", params={"action":"query","list":"search","srsearch":topic,"format":"json","srlimit":1}, timeout=15, headers={"User-Agent":"CelestineAI/1.0"}).json()
+            if s.get("query",{}).get("search"):
+                title = s["query"]["search"][0]["title"]
+                summ = requests.get(f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title)}", timeout=15, headers={"User-Agent":"CelestineAI/1.0"}).json()
+                extract = summ.get("extract","")
+                if extract:
+                    return jsonify({"reply": f"Here's what I know about {title}:\n\n{extract}\n\nWant me to explain more?"})
+        except: pass
+        try:
+            d = requests.get("https://api.duckduckgo.com/", params={"q":prompt,"format":"json","no_html":1,"skip_disambig":1}, timeout=15).json()
+            if d.get("AbstractText"):
+                return jsonify({"reply": d["AbstractText"]})
+        except: pass
+        if "story" in low:
+            return jsonify({"reply": "Here's a story:\n\nOnce in Lagos, there was a boy named Tobi who had no money but had a big dream. People laughed at him, but he kept working. He learned a skill on his phone. One day, a big company saw his work and gave him a job!\n\nMoral: Never give up!\n\nWant another story?"})
+        if "joke" in low:
+            return jsonify({"reply": "Why did the chicken cross the road in Lagos? 😂 To escape Lagos traffic!"})
+        if "business" in low or "money" in low:
+            return jsonify({"reply": "Top 5 business ideas in Nigeria:\n\n1. Food business\n2. POS / Mobile Money\n3. Thrift clothes (Okrika)\n4. Phone accessories\n5. Data / Airtime selling\n\nTell me how much money you have and I will give you full plan!"})
+        if "god" in low:
+            return jsonify({"reply": "God is believed by many people to be the Supreme Creator of the whole world - heaven and earth. Christians believe God created everything and loves us. Muslims call God Allah."})
+        if "nigeria" in low:
+            return jsonify({"reply": "Nigeria is the most populous country in Africa, with over 220 million people! Capital is Abuja, but Lagos is the biggest city. Nigeria is famous for Afrobeats, Nollywood, Jollof rice, and Super Eagles! 🇳🇬"})
+        return jsonify({"reply": f"Okay, let's talk about: {prompt}\n\nThis is an important topic. To learn more, read about it and keep asking questions!\n\nTell me - do you want: A) Simple explanation B) Example C) Story about it? Type A, B or C!"})
     except Exception as e:
-        return jsonify({"reply": "Sorry, try asking me again! I'm here to help."})
+        return jsonify({"reply": "Sorry, small network issue. Ask me again!"})
 
 @app.route('/generate', methods=['POST'])
 def generate():
     try:
+        STATS["videos"]+=1
         prompt = request.get_json().get('prompt','')
         headers = {"Authorization": f"Bearer {REPLICATE_API_TOKEN}", "Content-Type":"application/json", "Prefer":"wait"}
         r = requests.post("https://api.replicate.com/v1/models/minimax/video-01/predictions", headers=headers, json={"input":{"prompt":prompt}})
