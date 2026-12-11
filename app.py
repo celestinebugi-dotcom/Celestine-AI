@@ -13,7 +13,7 @@ HTML = """
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Arial;background:linear-gradient(180deg,#1a0033,#000);color:white;text-align:center;padding:15px}h1{color:#ffcc00;font-size:30px}.card{background:#222;border:2px solid #ffcc00;border-radius:20px;padding:18px;max-width:600px;margin:auto}textarea,select{width:100%;padding:14px;border-radius:12px;border:none;font-size:16px;margin:8px 0}.btn{width:100%;background:#ffcc00;color:black;padding:16px;border:none;border-radius:12px;font-size:19px;font-weight:bold}.ideas{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0}.ideas button{background:#444;color:white;border:none;padding:8px 12px;border-radius:20px}video{width:100%;border-radius:15px;margin-top:15px;display:none}#status{color:#00ff88;font-weight:bold}#loader{display:none;margin:15px auto;border:6px solid #333;border-top:6px solid #ffcc00;border-radius:50%;width:50px;height:50px;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.download{display:none;background:#00cc66;color:white;padding:14px;border-radius:12px;text-decoration:none;font-weight:bold;margin-top:10px}
 </style></head>
-<body><h1>🔥 CELESTINE AI 🔥</h1><p>Type anything, I go turn am to VIDEO ✨</p>
+<body><h1>🔥 Absolute AI 🔥</h1><p>Type anything, I go turn am to VIDEO ✨</p>
 <div class="card">
 <textarea id="prompt" rows="3" placeholder="E.g. A boy dancing in Lagos at sunset"></textarea>
 <div class="ideas"><button onclick="setP('A boy dancing in Lagos, sunset, cinematic')">🕺 Dancing</button><button onclick="setP('A cat wearing sunglasses, funny')">😹 Funny Cat</button><button onclick="setP('A superhero flying over Lagos')">🦸 Superhero</button></div>
