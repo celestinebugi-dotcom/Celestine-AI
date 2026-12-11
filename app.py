@@ -43,7 +43,6 @@ HTML = """
 .card{background:#f7f7f8;border-radius:12px;padding:18px;text-align:center}
 .card b{font-size:28px;display:block;color:#10a37f}
 .card span{font-size:13px;color:#666}
-.card.white{background:#fff;border:1px solid #eee}
 .info-box{background:#f7f7f8;border-radius:12px;padding:16px;margin-top:12px;font-size:14px;line-height:1.8}
 .mode{display:flex;gap:8px;justify-content:center;margin:10px}
 .mode button{padding:10px 18px;border-radius:20px;border:1px solid #ddd;background:#fff;cursor:pointer;font-weight:bold}
@@ -54,7 +53,6 @@ HTML = """
 .input-box button{background:#10a37f;color:white;border:none;padding:10px 16px;border-radius:8px;font-size:16px;cursor:pointer}
 .loader{width:25px;height:25px;border:3px solid #eee;border-top:3px solid #10a37f;border-radius:50%;animation:spin 1s linear infinite;margin:10px 0}
 @keyframes spin{to{transform:rotate(360deg)}}
-@media(max-width:768px){.cards{grid-template-columns:1fr 1fr}}
 </style></head>
 <body>
 <div class="sidebar">
@@ -62,36 +60,24 @@ HTML = """
 <div class="side-item" id="navDash" onclick="showDashboard()">📊 Dashboard</div>
 <div class="side-item active" id="navChat" onclick="showChat()">💬 Chat</div>
 <div class="side-item" onclick="showChat();setMode('video',this)">🎬 Video</div>
-<div class="side-foot">CELESTINE SHOP<br>celestinebugi@gmail.com<br>07011175105, 09113203752<br><br><span id="sideTime">Loading time...</span></div>
+<div class="side-foot">CELESTINE SHOP<br>celestinebugi@gmail.com<br>07011175105, 09113203752<br><br><span id="sideTime">Loading...</span></div>
 </div>
 <div class="main">
 <div class="header"><div><b>Celestine AI</b> <span>● Online</span></div><div class="time-box"><b id="clock">--:--:--</b><br><span id="dateLine">Loading date...</span><br><span>Lagos, Nigeria 🇳🇬</span></div></div>
-
 <div class="dashboard" id="dashboard">
-<h2>📊 Dashboard</h2><p style="color:#666">Welcome back! Here's your Celestine AI activity.</p>
+<h2>📊 Dashboard</h2><p style="color:#666">Welcome back! Here's your activity.</p>
 <div class="cards">
 <div class="card"><b id="statChats">0</b><span>💬 Total Chats</span></div>
 <div class="card"><b id="statVideos">0</b><span>🎬 Videos Made</span></div>
 <div class="card"><b id="dashClock">--:--</b><span>⏰ Current Time</span></div>
 <div class="card"><b id="dashDate">--</b><span>📅 Today's Date</span></div>
 </div>
-<div class="info-box">
-<b>🕒 Time & Date Info</b><br>
-📅 Date: <span id="infoDate">--</span><br>
-⏰ Time: <span id="infoTime">--</span><br>
-📍 Location: Lagos, Nigeria (GMT+1)<br>
-🤖 AI Status: <span style="color:#10a37f;font-weight:bold">● Online</span><br>
-💬 Chat: FREE Forever<br>
-🎬 Video: Needs Replicate Credit
-</div>
-<div class="info-box">
-<b>⚡ Quick Actions</b><br>
+<div class="info-box"><b>🕒 Time & Date</b><br>📅 Date: <span id="infoDate">--</span><br>⏰ Time: <span id="infoTime">--</span><br>📍 Lagos, Nigeria (GMT+1)<br>🤖 Status: <span style="color:#10a37f;font-weight:bold">● Online</span><br>💬 Chat: FREE Forever<br>🎬 Video: Needs Replicate Credit</div>
+<div class="info-box"><b>⚡ Quick Actions</b><br>
 <button onclick="showChat();setMode('chat',null)" style="padding:10px 16px;border:none;background:#10a37f;color:white;border-radius:8px;cursor:pointer;margin:5px">💬 Start Chatting</button>
 <button onclick="showChat();setMode('video',null)" style="padding:10px 16px;border:none;background:#5436DA;color:white;border-radius:8px;cursor:pointer;margin:5px">🎬 Make Video</button>
 <button onclick="askTime()" style="padding:10px 16px;border:none;background:#eee;border-radius:8px;cursor:pointer;margin:5px">⏰ What time is it?</button>
-</div>
-</div>
-
+</div></div>
 <div class="chat" id="chat"><div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p><p style="font-size:13px">🕒 <span id="welcomeTime">--</span> • 📅 <span id="welcomeDate">--</span> • Lagos, Nigeria</p></div></div>
 <div class="input-area" id="inputArea">
 <div class="mode"><button id="btnChat" class="active" onclick="setMode('chat',null)">💬 Chat</button><button id="btnVideo" onclick="setMode('video',null)">🎬 Video</button></div>
@@ -140,42 +126,33 @@ def chat():
         STATS["chats"]+=1
         prompt = request.get_json().get('prompt','').strip()
         low = prompt.lower()
-        # TIME & DATE - LIVE
-        try:
-            lagos = pytz.timezone("Africa/Lagos")
-            now = datetime.now(lagos)
-            time_str = now.strftime("%I:%M:%S %p")
-            date_str = now.strftime("%A, %d %B %Y")
-            full = f"{date_str} | {time_str} (Lagos, Nigeria)"
-        except:
-            now = datetime.now()
-            time_str = now.strftime("%I:%M:%S %p")
-            date_str = now.strftime("%A, %d %B %Y")
-            full = f"{date_str} | {time_str}"
-        if any(x in low for x in ["what time","time is it","current time","what's the time","time now"]):
-            return jsonify({"reply": f"⏰ Current Time: {time_str}\n📅 Today's Date: {date_str}\n📍 Location: Lagos, Nigeria (GMT+1)\n\nIs there anything else you need?"})
+        lagos = pytz.timezone("Africa/Lagos")
+        now = datetime.now(lagos)
+        time_str = now.strftime("%I:%M:%S %p")
+        date_str = now.strftime("%A, %d %B %Y")
+        if any(x in low for x in ["what time","time is it","current time","time now"]):
+            return jsonify({"reply": f"⏰ Current Time: {time_str}\n📅 Today's Date: {date_str}\n📍 Lagos, Nigeria (GMT+1)"})
         if any(x in low for x in ["what date","today's date","what day","date today","what is today"]):
-            return jsonify({"reply": f"📅 Today is {date_str}\n⏰ Time now is {time_str} (Lagos Time)\n\nHow can I help you today?"})
+            return jsonify({"reply": f"📅 Today is {date_str}\n⏰ Time now is {time_str} (Lagos Time)"})
         if "dashboard" in low:
-            return jsonify({"reply": f"📊 DASHBOARD:\n\n💬 Total Chats: {STATS['chats']}\n🎬 Videos Made: {STATS['videos']}\n⏰ Time: {time_str}\n📅 Date: {date_str}\n📍 Lagos, Nigeria\n🤖 Status: Online\n\nClick Dashboard on the left to see it!"})
+            return jsonify({"reply": f"📊 DASHBOARD:\n\n💬 Total Chats: {STATS['chats']}\n🎬 Videos Made: {STATS['videos']}\n⏰ Time: {time_str}\n📅 Date: {date_str}\n📍 Lagos, Nigeria\n🤖 Status: Online"})
         if low in ["hi","hello","hey","yo"]:
             return jsonify({"reply": f"Hi! 😊 How are you? I'm Celestine AI!\n\n⏰ Time: {time_str}\n📅 Date: {date_str}\n\nWhat can I help you with today?"})
         if "how are you" in low:
-            return jsonify({"reply": "I'm doing very well, thank you! 😊 How about you? What do you want us to talk about today?"})
+            return jsonify({"reply": "I'm doing very well, thank you! 😊 How about you?"})
         if "who are you" in low or "your name" in low:
-            return jsonify({"reply": "I'm Celestine AI! ✨ A smart AI made in Lagos, Nigeria. I can chat, answer questions, help with homework, write stories, give business ideas, and make videos. Ask me anything!"})
+            return jsonify({"reply": "I'm Celestine AI! ✨ A smart AI made in Lagos, Nigeria. I can chat, answer questions, help with homework, write stories, give business ideas, and make videos."})
         if low in ["bye","goodbye"]:
-            return jsonify({"reply": "Bye bye! 👋 Take care, I will be here when you come back. God bless you! ❤️"})
+            return jsonify({"reply": "Bye bye! 👋 Take care, God bless you! ❤️"})
         if "thank" in low:
-            return jsonify({"reply": "You're welcome! 😊 Anytime! What else do you want to ask?"})
+            return jsonify({"reply": "You're welcome! 😊 Anytime!"})
         try:
             m = re.findall(r"(\d+\s*[\+\-\*\/x]\s*\d+)", prompt.replace("x","*").replace("X","*"))
             if m and any(c in prompt for c in ["+","-","*","/","x","X"]):
-                res = eval(m[0])
-                return jsonify({"reply": f"The answer is: {m[0]} = {res} ✅\n\nWant me to explain step by step?"})
+                return jsonify({"reply": f"The answer is: {m[0]} = {eval(m[0])} ✅"})
         except: pass
         try:
-            url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt) + "?model=openai&system=" + urllib.parse.quote("You are Celestine AI, a very smart friendly AI from Lagos. Answer any question fully, clearly, in simple English. Give real answers.")
+            url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt) + "?model=openai&system=" + urllib.parse.quote("You are Celestine AI, a very smart friendly AI from Lagos. Answer any question fully, clearly, in simple English.")
             r = requests.get(url, timeout=25, headers={"User-Agent":"Mozilla/5.0"})
             if r.status_code == 200 and len(r.text.strip()) > 20:
                 txt = r.text.strip()
@@ -192,9 +169,8 @@ def chat():
             if s.get("query",{}).get("search"):
                 title = s["query"]["search"][0]["title"]
                 summ = requests.get(f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title)}", timeout=15, headers={"User-Agent":"CelestineAI/1.0"}).json()
-                extract = summ.get("extract","")
-                if extract:
-                    return jsonify({"reply": f"Here's what I know about {title}:\n\n{extract}\n\nWant me to explain more?"})
+                if summ.get("extract"):
+                    return jsonify({"reply": f"Here's what I know about {title}:\n\n{summ['extract']}"})
         except: pass
         try:
             d = requests.get("https://api.duckduckgo.com/", params={"q":prompt,"format":"json","no_html":1,"skip_disambig":1}, timeout=15).json()
@@ -202,16 +178,16 @@ def chat():
                 return jsonify({"reply": d["AbstractText"]})
         except: pass
         if "story" in low:
-            return jsonify({"reply": "Here's a story:\n\nOnce in Lagos, there was a boy named Tobi who had no money but had a big dream. People laughed at him, but he kept working. He learned a skill on his phone. One day, a big company saw his work and gave him a job!\n\nMoral: Never give up!\n\nWant another story?"})
+            return jsonify({"reply": "Here's a story:\n\nOnce in Lagos, there was a boy named Tobi who had no money but had a big dream. People laughed at him, but he kept working. He learned a skill on his phone. One day, a big company saw his work and gave him a job!\n\nMoral: Never give up!"})
         if "joke" in low:
             return jsonify({"reply": "Why did the chicken cross the road in Lagos? 😂 To escape Lagos traffic!"})
         if "business" in low or "money" in low:
-            return jsonify({"reply": "Top 5 business ideas in Nigeria:\n\n1. Food business\n2. POS / Mobile Money\n3. Thrift clothes (Okrika)\n4. Phone accessories\n5. Data / Airtime selling\n\nTell me how much money you have and I will give you full plan!"})
+            return jsonify({"reply": "Top 5 business ideas in Nigeria:\n\n1. Food business\n2. POS / Mobile Money\n3. Thrift clothes (Okrika)\n4. Phone accessories\n5. Data / Airtime selling"})
         if "god" in low:
             return jsonify({"reply": "God is believed by many people to be the Supreme Creator of the whole world - heaven and earth. Christians believe God created everything and loves us. Muslims call God Allah."})
         if "nigeria" in low:
             return jsonify({"reply": "Nigeria is the most populous country in Africa, with over 220 million people! Capital is Abuja, but Lagos is the biggest city. Nigeria is famous for Afrobeats, Nollywood, Jollof rice, and Super Eagles! 🇳🇬"})
-        return jsonify({"reply": f"Okay, let's talk about: {prompt}\n\nThis is an important topic. To learn more, read about it and keep asking questions!\n\nTell me - do you want: A) Simple explanation B) Example C) Story about it? Type A, B or C!"})
+        return jsonify({"reply": f"Okay, let's talk about: {prompt}\n\nThis is an important topic. Tell me - do you want: A) Simple explanation B) Example C) Story? Type A, B or C!"})
     except Exception as e:
         return jsonify({"reply": "Sorry, small network issue. Ask me again!"})
 
