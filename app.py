@@ -7,6 +7,8 @@ import pytz
 app = Flask(__name__)
 REPLICATE_API_TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
 STATS = {"chats": 0, "videos": 0}
+WHATSAPP_NUMBER = "2347011175105"
+PREMIUM_CODE = "CELESTINE-VIP-2026"
 
 HTML = """
 <!DOCTYPE html>
@@ -26,6 +28,7 @@ HTML = """
 .time-box{text-align:right;font-size:12px;line-height:1.4}
 .time-box b{font-size:14px;color:#10a37f}
 .header span{font-size:12px;background:#10a37f;color:white;padding:5px 10px;border-radius:20px}
+.premium-btn{background:linear-gradient(45deg,#FFD700,#FFA500)!important;color:#000!important;font-weight:bold;border:none;padding:8px 14px;border-radius:20px;cursor:pointer;font-size:13px}
 .chat{flex:1;overflow-y:auto;padding:20px;max-width:800px;width:100%;margin:auto}
 .msg{padding:16px 10px;display:flex;gap:15px;border-bottom:1px solid #f0f0f0}
 .avatar{width:36px;height:36px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
@@ -44,6 +47,8 @@ HTML = """
 .card b{font-size:28px;display:block;color:#10a37f}
 .card span{font-size:13px;color:#666}
 .info-box{background:#f7f7f8;border-radius:12px;padding:16px;margin-top:12px;font-size:14px;line-height:1.8}
+.premium-box{background:linear-gradient(135deg,#FFD700,#FF8C00);color:#000;border-radius:12px;padding:18px;margin-top:12px;text-align:center}
+.premium-box button{padding:12px 22px;border:none;border-radius:25px;font-weight:bold;cursor:pointer;margin:5px;font-size:14px}
 .mode{display:flex;gap:8px;justify-content:center;margin:10px}
 .mode button{padding:10px 18px;border-radius:20px;border:1px solid #ddd;background:#fff;cursor:pointer;font-weight:bold}
 .mode button.active{background:#10a37f;color:white;border-color:#10a37f}
@@ -53,6 +58,10 @@ HTML = """
 .input-box button{background:#10a37f;color:white;border:none;padding:10px 16px;border-radius:8px;font-size:16px;cursor:pointer}
 .loader{width:25px;height:25px;border:3px solid #eee;border-top:3px solid #10a37f;border-radius:50%;animation:spin 1s linear infinite;margin:10px 0}
 @keyframes spin{to{transform:rotate(360deg)}}
+.modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:999;align-items:center;justify-content:center}
+.modal.show{display:flex}
+.modal-box{background:white;border-radius:16px;padding:25px;max-width:400px;width:90%;text-align:center}
+.modal-box input{width:100%;padding:12px;border:1px solid #ddd;border-radius:8px;margin:10px 0;font-size:16px;text-align:center}
 </style></head>
 <body>
 <div class="sidebar">
@@ -60,10 +69,11 @@ HTML = """
 <div class="side-item" id="navDash" onclick="showDashboard()">📊 Dashboard</div>
 <div class="side-item active" id="navChat" onclick="showChat()">💬 Chat</div>
 <div class="side-item" onclick="showChat();setMode('video',this)">🎬 Video</div>
+<div class="side-item" onclick="openPremium()" style="background:#FFD700;color:#000;font-weight:bold">💎 Go Premium - ₦1,000</div>
 <div class="side-foot">CELESTINE SHOP<br>celestinebugi@gmail.com<br>07011175105, 09113203752<br><br><span id="sideTime">Loading...</span></div>
 </div>
 <div class="main">
-<div class="header"><div><b>Celestine AI</b> <span>● Online</span></div><div class="time-box"><b id="clock">--:--:--</b><br><span id="dateLine">Loading date...</span><br><span>Lagos, Nigeria 🇳🇬</span></div></div>
+<div class="header"><div><b>Celestine AI</b> <span>● Online</span> <button class="premium-btn" onclick="openPremium()">💎 Premium ₦1,000</button></div><div class="time-box"><b id="clock">--:--:--</b><br><span id="dateLine">Loading date...</span><br><span>Lagos, Nigeria 🇳🇬</span></div></div>
 <div class="dashboard" id="dashboard">
 <h2>📊 Dashboard</h2><p style="color:#666">Welcome back! Here's your activity.</p>
 <div class="cards">
@@ -72,54 +82,44 @@ HTML = """
 <div class="card"><b id="dashClock">--:--</b><span>⏰ Current Time</span></div>
 <div class="card"><b id="dashDate">--</b><span>📅 Today's Date</span></div>
 </div>
-<div class="info-box"><b>🕒 Time & Date</b><br>📅 Date: <span id="infoDate">--</span><br>⏰ Time: <span id="infoTime">--</span><br>📍 Lagos, Nigeria (GMT+1)<br>🤖 Status: <span style="color:#10a37f;font-weight:bold">● Online</span><br>💬 Chat: FREE Forever<br>🎬 Video: Needs Replicate Credit</div>
-<div class="info-box"><b>⚡ Quick Actions</b><br>
-<button onclick="showChat();setMode('chat',null)" style="padding:10px 16px;border:none;background:#10a37f;color:white;border-radius:8px;cursor:pointer;margin:5px">💬 Start Chatting</button>
-<button onclick="showChat();setMode('video',null)" style="padding:10px 16px;border:none;background:#5436DA;color:white;border-radius:8px;cursor:pointer;margin:5px">🎬 Make Video</button>
-<button onclick="askTime()" style="padding:10px 16px;border:none;background:#eee;border-radius:8px;cursor:pointer;margin:5px">⏰ What time is it?</button>
-</div></div>
-<div class="chat" id="chat"><div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p><p style="font-size:13px">🕒 <span id="welcomeTime">--</span> • 📅 <span id="welcomeDate">--</span> • Lagos, Nigeria</p></div></div>
+<div class="premium-box" id="premiumBox"><h3 style="margin:0">💎 Go Premium — ₦1,000 / Month</h3><p>✅ Unlimited Chats<br>✅ Unlimited Videos<br>✅ Faster Replies<br>✅ Priority Support</p><button onclick="payWhatsApp()" style="background:#25D366;color:white">💬 Pay on WhatsApp</button><button onclick="document.getElementById('codeInput').style.display='block'" style="background:white">🔑 I Have a Code</button><input id="codeInput" style="display:none" placeholder="Enter Premium Code" onkeydown="if(event.key==='Enter') unlockPremium()"><p style="font-size:12px">Free Plan: 10 chats per day • <span id="freeLeft">10 left today</span></p></div>
+<div class="info-box"><b>🕒 Time & Date</b><br>📅 Date: <span id="infoDate">--</span><br>⏰ Time: <span id="infoTime">--</span><br>📍 Lagos, Nigeria (GMT+1)<br>🤖 Status: <span style="color:#10a37f;font-weight:bold">● Online</span></div>
+</div>
+<div class="chat" id="chat"><div class="welcome" id="welcome"><h1>✨ Celestine AI</h1><p>How can I help you today?</p><p style="font-size:13px">🕒 <span id="welcomeTime">--</span> • 📅 <span id="welcomeDate">--</span> • Lagos, Nigeria</p><div style="background:#FFF8DC;border:1px solid #FFD700;border-radius:12px;padding:15px;margin-top:15px"><b>💎 FREE: 10 chats today</b><br><span style="font-size:13px">Upgrade to Premium ₦1,000 for unlimited + videos</span><br><button onclick="openPremium()" style="background:#FFD700;border:none;padding:10px 20px;border-radius:20px;font-weight:bold;margin-top:8px;cursor:pointer">💎 Go Premium</button></div></div></div>
 <div class="input-area" id="inputArea">
-<div class="mode"><button id="btnChat" class="active" onclick="setMode('chat',null)">💬 Chat</button><button id="btnVideo" onclick="setMode('video',null)">🎬 Video</button></div>
+<div class="mode"><button id="btnChat" class="active" onclick="setMode('chat',null)">💬 Chat</button><button id="btnVideo" onclick="setMode('video',null)">🎬 Video 🔒 Premium</button></div>
 <div class="input-box"><textarea id="prompt" rows="1" placeholder="Message Celestine AI..."></textarea><button onclick="send()">➤</button></div>
-<p style="text-align:center;color:#999;font-size:11px">Celestine AI • <span id="footerTime">--</span></p>
+<p style="text-align:center;color:#999;font-size:11px">Celestine AI • <span id="footerTime">--</span> • <span id="planLabel">FREE Plan</span></p>
 </div></div>
+<div class="modal" id="premiumModal"><div class="modal-box"><h2>💎 Go Premium</h2><p><b>₦1,000 / Month</b><br>✅ Unlimited Chats<br>✅ Unlimited Videos<br>✅ Faster Replies</p><button onclick="payWhatsApp()" style="background:#25D366;color:white;padding:14px 20px;border:none;border-radius:25px;font-weight:bold;width:100%;font-size:16px;cursor:pointer">💬 Pay ₦1,000 on WhatsApp</button><p style="font-size:12px;color:#666;margin:10px 0">You go chat Celestine for WhatsApp, pay, she go give you Premium Code</p><input id="premiumCodeInput" placeholder="Enter Premium Code"><button onclick="unlockPremium()" style="background:#10a37f;color:white;padding:12px;border:none;border-radius:8px;width:100%;font-weight:bold;cursor:pointer">🔓 Unlock Premium</button><button onclick="closePremium()" style="background:none;border:none;margin-top:10px;cursor:pointer;color:#666">Close</button></div></div>
 <script>
 let mode='chat';
 let chatCount=parseInt(localStorage.getItem('cel_chats')||'0');
 let videoCount=parseInt(localStorage.getItem('cel_videos')||'0');
-function updateStats(){document.getElementById('statChats').innerText=chatCount;document.getElementById('statVideos').innerText=videoCount;}
+let todayCount=parseInt(localStorage.getItem('cel_today')||'0');
+let todayDate=localStorage.getItem('cel_today_date')||'';
+let todayStr=new Date().toDateString();
+if(todayDate!==todayStr){todayCount=0;localStorage.setItem('cel_today','0');localStorage.setItem('cel_today_date',todayStr);}
+let isPremium=localStorage.getItem('cel_premium')==='yes';
+function updateStats(){document.getElementById('statChats').innerText=chatCount;document.getElementById('statVideos').innerText=videoCount;document.getElementById('freeLeft').innerText=isPremium?'Unlimited ✨':(10-todayCount)+' left today';document.getElementById('planLabel').innerText=isPremium?'💎 PREMIUM':'FREE Plan';if(isPremium){document.getElementById('premiumBox').innerHTML='<h3>💎 You Are Premium! ✨</h3><p>Enjoy Unlimited Chats + Videos!</p>';}}
 updateStats();
-function updateClock(){
- let now=new Date();
- let timeStr=now.toLocaleTimeString('en-NG',{timeZone:'Africa/Lagos',hour:'2-digit',minute:'2-digit',second:'2-digit'});
- let dateStr=now.toLocaleDateString('en-NG',{timeZone:'Africa/Lagos',weekday:'long',year:'numeric',month:'long',day:'numeric'});
- document.getElementById('clock').innerText=timeStr;
- document.getElementById('dateLine').innerText=dateStr;
- document.getElementById('sideTime').innerText=dateStr+' | '+timeStr;
- document.getElementById('dashClock').innerText=timeStr;
- document.getElementById('dashDate').innerText=dateStr;
- document.getElementById('infoDate').innerText=dateStr;
- document.getElementById('infoTime').innerText=timeStr;
- document.getElementById('welcomeTime').innerText=timeStr;
- document.getElementById('welcomeDate').innerText=dateStr;
- document.getElementById('footerTime').innerText=dateStr+' | '+timeStr;
-}
+function openPremium(){document.getElementById('premiumModal').classList.add('show');}
+function closePremium(){document.getElementById('premiumModal').classList.remove('show');}
+function payWhatsApp(){let msg=encodeURIComponent('Hi Celestine! I want to pay ₦1,000 for Celestine AI Premium. Please send me my Premium Code 🙏');window.open('https://wa.me/2347011175105?text='+msg,'_blank');}
+function unlockPremium(){let code=document.getElementById('premiumCodeInput').value.trim()||document.getElementById('codeInput').value.trim();if(code==='CELESTINE-VIP-2026'){localStorage.setItem('cel_premium','yes');isPremium=true;alert('🎉 Welcome to Premium! Unlimited Chats + Videos Unlocked!');closePremium();updateStats();}else{alert('❌ Wrong code. Pay on WhatsApp to get correct code.');}}
+function updateClock(){let now=new Date();let timeStr=now.toLocaleTimeString('en-NG',{timeZone:'Africa/Lagos',hour:'2-digit',minute:'2-digit',second:'2-digit'});let dateStr=now.toLocaleDateString('en-NG',{timeZone:'Africa/Lagos',weekday:'long',year:'numeric',month:'long',day:'numeric'});document.getElementById('clock').innerText=timeStr;document.getElementById('dateLine').innerText=dateStr;document.getElementById('sideTime').innerText=dateStr+' | '+timeStr;document.getElementById('dashClock').innerText=timeStr;document.getElementById('dashDate').innerText=dateStr;document.getElementById('infoDate').innerText=dateStr;document.getElementById('infoTime').innerText=timeStr;document.getElementById('welcomeTime').innerText=timeStr;document.getElementById('welcomeDate').innerText=dateStr;document.getElementById('footerTime').innerText=dateStr+' | '+timeStr;}
 setInterval(updateClock,1000);updateClock();
-function showDashboard(){document.getElementById('dashboard').classList.add('show');document.getElementById('chat').style.display='none';document.getElementById('inputArea').style.display='none';document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));document.getElementById('navDash').classList.add('active');fetch('/stats').then(r=>r.json()).then(d=>{if(d.chats!==undefined){document.getElementById('statChats').innerText=d.chats;document.getElementById('statVideos').innerText=d.videos;}});}
+function showDashboard(){document.getElementById('dashboard').classList.add('show');document.getElementById('chat').style.display='none';document.getElementById('inputArea').style.display='none';document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));document.getElementById('navDash').classList.add('active');}
 function showChat(){document.getElementById('dashboard').classList.remove('show');document.getElementById('chat').style.display='block';document.getElementById('inputArea').style.display='block';document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));document.getElementById('navChat').classList.add('active');}
-function askTime(){showChat();document.getElementById('prompt').value='What time is it?';send();}
-function setMode(m,el){mode=m;document.getElementById('btnChat').className=m=='chat'?'active':'';document.getElementById('btnVideo').className=m=='video'?'active':'';document.getElementById('prompt').placeholder=m=='chat'?'Message Celestine AI... Ask anything':'Describe your video...';if(el){document.querySelectorAll('.side-item').forEach(x=>x.classList.remove('active'));el.classList.add('active');}}
-async function send(){let p=document.getElementById('prompt').value.trim();if(!p)return;document.getElementById('welcome').style.display='none';let chat=document.getElementById('chat');chat.innerHTML+='<div class="msg user"><div class="avatar">👤</div><div class="msg-text">'+p.replace(/</g,'&lt;')+'</div></div>';let id='ai'+Date.now();chat.innerHTML+='<div class="msg ai" id="'+id+'"><div class="avatar">✨</div><div class="msg-text">'+(mode=='chat'?'Thinking...':'Generating video...')+'<br><div class="loader"></div></div></div>';document.getElementById('prompt').value='';chat.scrollTop=chat.scrollHeight;let url=mode=='chat'?'/chat':'/generate';let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p})});let d=await r.json();let el=document.getElementById(id).querySelector('.msg-text');if(mode=='chat'){el.innerText=d.reply||'Error, try again';chatCount++;localStorage.setItem('cel_chats',chatCount);updateStats();}else{if(d.video_url){el.innerHTML='Here is your video! ✅<br><video controls src="'+d.video_url+'"></video><br><a href="'+d.video_url+'" download>⬇️ Download Video</a>';videoCount++;localStorage.setItem('cel_videos',videoCount);updateStats();}else{el.innerText='Video needs Replicate credit. Chat is FREE!';}}chat.scrollTop=chat.scrollHeight;}
+function setMode(m,el){if(m==='video'&&!isPremium){openPremium();return;}mode=m;document.getElementById('btnChat').className=m=='chat'?'active':'';document.getElementById('btnVideo').className=m=='video'?'active':'';document.getElementById('prompt').placeholder=m=='chat'?'Message Celestine AI... Ask anything':'Describe your video...';}
+async function send(){let p=document.getElementById('prompt').value.trim();if(!p)return;if(!isPremium&&todayCount>=10){openPremium();alert('You don use your 10 free chats for today! Go Premium ₦1,000 for unlimited.');return;}document.getElementById('welcome').style.display='none';let chat=document.getElementById('chat');chat.innerHTML+='<div class="msg user"><div class="avatar">👤</div><div class="msg-text">'+p.replace(/</g,'&lt;')+'</div></div>';let id='ai'+Date.now();chat.innerHTML+='<div class="msg ai" id="'+id+'"><div class="avatar">✨</div><div class="msg-text">'+(mode=='chat'?'Thinking...':'Generating video...')+'<br><div class="loader"></div></div></div>';document.getElementById('prompt').value='';chat.scrollTop=chat.scrollHeight;let url=mode=='chat'?'/chat':'/generate';let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p})});let d=await r.json();let el=document.getElementById(id).querySelector('.msg-text');if(mode=='chat'){el.innerText=d.reply||'Error, try again';chatCount++;todayCount++;localStorage.setItem('cel_chats',chatCount);localStorage.setItem('cel_today',todayCount);updateStats();}else{if(d.video_url){el.innerHTML='Here is your video! ✅<br><video controls src="'+d.video_url+'"></video><br><a href="'+d.video_url+'" download>⬇️ Download Video</a>';videoCount++;localStorage.setItem('cel_videos',videoCount);updateStats();}else{el.innerText='Video needs Replicate credit. Chat is FREE!';}}chat.scrollTop=chat.scrollHeight;}
 document.getElementById('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
 </script></body></html>
 """
 @app.route('/')
 def home(): return render_template_string(HTML)
-
 @app.route('/stats')
 def stats(): return jsonify(STATS)
-
 @app.route('/chat', methods=['POST'])
 def chat():
     try:
@@ -172,11 +172,6 @@ def chat():
                 if summ.get("extract"):
                     return jsonify({"reply": f"Here's what I know about {title}:\n\n{summ['extract']}"})
         except: pass
-        try:
-            d = requests.get("https://api.duckduckgo.com/", params={"q":prompt,"format":"json","no_html":1,"skip_disambig":1}, timeout=15).json()
-            if d.get("AbstractText"):
-                return jsonify({"reply": d["AbstractText"]})
-        except: pass
         if "story" in low:
             return jsonify({"reply": "Here's a story:\n\nOnce in Lagos, there was a boy named Tobi who had no money but had a big dream. People laughed at him, but he kept working. He learned a skill on his phone. One day, a big company saw his work and gave him a job!\n\nMoral: Never give up!"})
         if "joke" in low:
@@ -190,7 +185,6 @@ def chat():
         return jsonify({"reply": f"Okay, let's talk about: {prompt}\n\nThis is an important topic. Tell me - do you want: A) Simple explanation B) Example C) Story? Type A, B or C!"})
     except Exception as e:
         return jsonify({"reply": "Sorry, small network issue. Ask me again!"})
-
 @app.route('/generate', methods=['POST'])
 def generate():
     try:
@@ -208,7 +202,6 @@ def generate():
             if c.get('status') in ['failed','canceled']: return jsonify({"error": "Failed"})
         return jsonify({"error":"Timeout"})
     except Exception as e: return jsonify({"error":str(e)})
-
 if __name__=='__main__':
     port = int(os.environ.get("PORT", 5000))
     app.run(host='0.0.0.0', port=port)
